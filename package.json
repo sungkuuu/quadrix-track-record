@@ -5,7 +5,8 @@
   "description": "Hash-chained, on-chain-anchored daily operating record for Quadrix",
   "scripts": {
     "record": "node scripts/track-record.mjs",
-    "verify": "node scripts/verify.mjs --dir ./trackrecord"
+    "verify": "node scripts/verify.mjs --dir ./trackrecord",
+    "test": "node --test \"keeper/*.test.mjs\" \"keeper/test/*.test.mjs\""
   },
   "dependencies": {
     "opentimestamps": "^0.4.9",
