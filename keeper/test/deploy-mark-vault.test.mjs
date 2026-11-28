@@ -19,12 +19,13 @@
  *   - a deployment whose setGuardian did not complete is not written to the
  *     registry; once a person writes it, --action set-guardian finishes it;
  *   - the artifact is the build whose fingerprint it states.
- * The tool writes under keeper/dryrun/ for a local RPC; this test saves and
- * restores those two files.
+ * The tool writes under keeper/dryrun/ for a local RPC; it runs here from this
+ * file's own copy of keeper/ (deploy-mark-vault-sandbox.mjs), so the real
+ * keeper/dryrun/ is never touched.
  *
  *   node --test keeper/test/deploy-mark-vault.test.mjs
  */
-import { test, after } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -33,13 +34,14 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { decodeFunctionData, encodeFunctionResult, getAddress, keccak256, toHex, zeroAddress, parseAbi, parseTransaction, serializeTransaction } from 'viem';
 import { ARTIFACT, expectedRuntime, MOCK_USD, NAMES, REFERENCE_INDEX, guardianProblems, referenceVault } from '../deploy-mark-vault.mjs';
-import { KEEPER_DIR } from './leverage-helpers.mjs';
+import { keeperSandbox } from './deploy-mark-vault-sandbox.mjs';
+
+// this file's own copy of keeper/ with a fixed registry (see deploy-mark-vault-sandbox.mjs): the tool runs there and writes its dryrun/ there
+const KEEPER_DIR = keeperSandbox();
 
 const DRY = path.join(KEEPER_DIR, 'dryrun');
 const OUT = [path.join(DRY, 'mark-vaults.jsonl'), path.join(DRY, 'leverage-vaults.json')];
-const saved = new Map(OUT.filter((f) => fs.existsSync(f)).map((f) => [f, fs.readFileSync(f)]));
 const reset = () => { for (const f of OUT) fs.rmSync(f, { force: true }); };
-after(() => { reset(); for (const [f, b] of saved) fs.writeFileSync(f, b); });
 
 const SEED = JSON.parse(fs.readFileSync(path.join(KEEPER_DIR, 'leverage-vaults.json'), 'utf8'));
 const REF = getAddress(SEED[REFERENCE_INDEX].address);

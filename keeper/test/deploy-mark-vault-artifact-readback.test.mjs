@@ -7,7 +7,7 @@
  *
  *   node --test keeper/test/deploy-mark-vault-artifact-readback.test.mjs
  */
-import { test, after } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -16,13 +16,15 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { decodeFunctionData, encodeFunctionResult, getAddress, keccak256, toHex, zeroAddress, parseTransaction, serializeTransaction } from 'viem';
 import { ARTIFACT, expectedRuntime, MOCK_USD, NAMES, REFERENCE_INDEX } from '../deploy-mark-vault.mjs';
-import { KEEPER_DIR, REPO } from './leverage-helpers.mjs';
+import { REPO } from './leverage-helpers.mjs';
+import { keeperSandbox } from './deploy-mark-vault-sandbox.mjs';
+
+// this file's own copy of keeper/ with a fixed registry (see deploy-mark-vault-sandbox.mjs): the tool runs there and writes its dryrun/ there
+const KEEPER_DIR = keeperSandbox();
 
 const DRY = path.join(KEEPER_DIR, 'dryrun');
 const OUT = [path.join(DRY, 'mark-vaults.jsonl'), path.join(DRY, 'leverage-vaults.json')];
-const saved = new Map(OUT.filter((f) => fs.existsSync(f)).map((f) => [f, fs.readFileSync(f)]));
 const reset = () => { for (const f of OUT) fs.rmSync(f, { force: true }); };
-after(() => { reset(); for (const [f, b] of saved) fs.writeFileSync(f, b); });
 
 const SEED = JSON.parse(fs.readFileSync(path.join(KEEPER_DIR, 'leverage-vaults.json'), 'utf8'));
 const REF = getAddress(SEED[REFERENCE_INDEX].address);

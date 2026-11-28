@@ -1,0 +1,51 @@
+name: tests
+
+# The keeper and the verifier have ~450 tests (node --test) and, until this
+# workflow, nothing ran them: the watchdog-series assertion (fixed in #14) and
+# the deploy-mark-vault interference (fixed with this file) each failed for
+# weeks unseen. This runs every test file on each pull request, on pushes to
+# main that touch code, and once a week — some tests read this repository's
+# own record and registry, which change with no code change.
+#
+# Read-only: no secrets, no key, no RPC. Tests that need one skip themselves.
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths:
+      - 'keeper/**.mjs'
+      - 'keeper/test/**'
+      - 'keeper/artifacts/**'
+      - 'keeper/rulebooks/**'
+      - 'scripts/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/**'
+  schedule:
+    - cron: '23 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  node-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # leverage-redteam-eth15 reads earlier commits with git show
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: node --test
+        run: npm test
