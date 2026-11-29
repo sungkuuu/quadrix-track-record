@@ -111,7 +111,7 @@ const target = toRefPrice(prices[symbol], assets[symbol].decimals);
 say(`# Day-band mark rehearsal — ${symbol} ${move >= 0 ? '+' : ''}${(move * 100).toFixed(1)}%`);
 say();
 say(`- chain ${chainId} · ${ver} · block ${await pc.getBlockNumber()}`);
-say(`- vault ${vault} · ${n} assets · ${banded ? `day-band vault, refDayBandBps ${band}` : 'deployed vault (no day band)'} · keeper ${keeper} (unlocked)`);
+say(`- vault ${vault} · ${n} assets · ${banded ? `day-band vault, refDayBandBps ${band}` : 'deployed vault (no day band)'} · keeper = the vault's keeper(), unlocked`);
 say(`- ${symbol}: reference ${start[symbol]} → target ${target}`);
 say();
 
