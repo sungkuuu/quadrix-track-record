@@ -745,10 +745,6 @@ async function requireStagesWouldStart(ctx, v) {
   const { plan, o } = ctx;
   const stop = (m) => new Refused(`${m} — checked before execute: nothing was sent and the registry change is still pending`);
   if (ctx.keeperAddr !== v.keeper) throw stop(`setRefPrice/openAuction are keeper-only; keeper is ${v.keeper}, signer is ${ctx.keeperAddr}`);
-  // Day-band vault: no auction before every traded asset has a loss anchor
-  // (an auction opened earlier would only revert StaleAnchor at its fill).
-  const noAnchor = await assetsWithoutLossAnchor(ctx, v);
-  if (noAnchor.length) throw new Refused(anchorWaitMessage(noAnchor, v));
   if (!v.biddingOpen) {
     const isB = await readNow(ctx, 'isBidder', { address: plan.vault, abi: VAULT_ABI, functionName: 'isBidder', args: [ctx.bidderAddr] });
     if (!isB) throw stop(`bidder ${ctx.bidderAddr} is not whitelisted (isBidder false, biddingOpen false)`);
@@ -2074,6 +2070,10 @@ export async function stageAuctions(ctx) {
     const symOf = (a) => [...plan.adds, ...plan.registry].find((x) => x.address && getAddress(x.address) === a.address)?.symbol ?? a.address;
     if (unposted.length) throw new Refused(`never posted since admission (committed price only): ${unposted.map(symOf).join(', ')} — run first-prices for the plan's adds (the daily mark posts the others) before trading`);
   }
+  // Day-band vault: no auction before every traded asset has a loss anchor
+  // (an auction opened earlier would only revert StaleAnchor at its fill).
+  const noAnchor = await assetsWithoutLossAnchor(ctx, v);
+  if (noAnchor.length) throw new Refused(anchorWaitMessage(noAnchor, v));
   if (!v.biddingOpen) {
     const isB = await readNow(ctx, 'isBidder', { address: plan.vault, abi: VAULT_ABI, functionName: 'isBidder', args: [ctx.bidderAddr] });
     if (!isB) throw new Refused(`bidder ${ctx.bidderAddr} is not whitelisted (isBidder false, biddingOpen false) — owner setBidder first`);

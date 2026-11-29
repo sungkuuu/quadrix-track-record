@@ -209,12 +209,14 @@ export function clampToDayBand(target, anchor, bandBps) {
 /**
  * Step rounds for a batched post: round k holds every asset's k-th step, so
  * no asset appears twice in one setRefPrices call (DuplicateAsset). `plans`
- * is [{ address, steps: [bigint…] }]. Pure; exported for tests.
+ * is [{ address, steps: [bigint…] }]; each round entry keeps `plan`, the
+ * original object, so a refusal marks it for every later round. Pure;
+ * exported for tests.
  */
 export function stepRounds(plans) {
   const n = Math.max(0, ...plans.map((p) => p.steps.length));
   const rounds = [];
-  for (let k = 0; k < n; k++) rounds.push(plans.filter((p) => p.steps.length > k).map((p) => ({ ...p, price: p.steps[k] })));
+  for (let k = 0; k < n; k++) rounds.push(plans.filter((p) => p.steps.length > k).map((p) => ({ plan: p, address: p.address, symbol: p.symbol, price: p.steps[k] })));
   return rounds;
 }
 
@@ -282,7 +284,8 @@ async function loadSecondSource(pricesB) {
  *  slot-refresh cost, the transaction ran out of gas, waitForTransactionReceipt
  *  returned the reverted receipt without throwing, the keeper logged it as
  *  posted, and the next step then failed simulation with NavMoveTooLarge. A
- *  setNav/setRefPrice post costs under 40k; 120k leaves the estimate out of it. */
+ *  setNav/setRefPrice post costs under 40k (a day-band vault's first post of
+ *  the day, writing both anchors, about 100k); 120k leaves the estimate out of it. */
 const POST_GAS = 120_000n;
 
 /** waitForTransactionReceipt resolves on a reverted receipt too. A reverted
@@ -445,7 +448,7 @@ export async function markBasket(args) {
   const refuse = (p, price, reason) => {
     log(index, `  REFUSED ${p.symbol} at ${price}: ${reason} — left for today, next asset`);
     refused.push({ symbol: p.symbol, address: p.address, price: price.toString(), reason });
-    p.dropped = true;
+    (p.plan ?? p).dropped = true; // the original plan: later step rounds skip it
   };
   const postOne = async (p, price) => {
     if (!canWrite) {
@@ -481,7 +484,7 @@ export async function markBasket(args) {
     }
   } else {
     for (const [k, round] of stepRounds(plans).entries()) {
-      const live = round.filter((p) => !p.dropped);
+      const live = round.filter((p) => !p.plan.dropped);
       if (live.length === 0) continue;
       const addrs = live.map((p) => p.address);
       const px = live.map((p) => p.price);

@@ -72,3 +72,10 @@ test('loss anchor: fills open on the third UTC day from admission (A = day 100)'
   // a missed day: last post on A+2, now A+4 → refAnchor two days old → none
   assert.equal(lossAnchorOk(anchor, prev, A + 4n), false);
 });
+
+test('a refusal in round 1 marks the original plan, so round 2 skips it', () => {
+  const plans = [{ address: 'X', steps: [1n, 2n] }, { address: 'Y', steps: [3n] }];
+  const rounds = stepRounds(plans);
+  rounds[0][0].plan.dropped = true;
+  assert.deepEqual(rounds[1].filter((p) => !p.plan.dropped), []);
+});
