@@ -205,7 +205,12 @@ Barbell, Triens) runs in this order since 2026-10-01: record line → state →
 anchor → basket marks (`markAfterRecord`). A basket mark that throws — a
 reverted `setNav` / `setRefPrice` (`… reverted on chain (tx …)`), a failed
 GIWA RPC read inside `keeper/basket-mark.mjs`, a NAV the band steps cannot
-reach — therefore comes after the line and its anchor are on disk. The leg
+reach — therefore comes after the line and its anchor are on disk. A refused
+reference post no longer stops the marks part-way (2026-11-29): that asset is
+left for the day, every other asset is posted, and the throw comes at the end
+of the marks naming each refused post (`N reference post(s) refused — …`).
+On a day-band vault a move bigger than the band is not a refusal: the keeper
+posts the band's edge and finishes the move on the next UTC day. The leg
 logs
 
     qREV basket marks FAILED after record #15 was written and anchored: …

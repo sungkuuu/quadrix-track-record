@@ -425,6 +425,19 @@ line → state → anchor → basket marks since 2026-10-01):
    reference older than `maxRefAge` (1h by default). A constituent without a
    price today is simply not posted — auctions in it fail closed, exits are
    unaffected.
+   **Day band (vaults built from the 2026-11-28 source, 2026-12 redeploy).**
+   Such a vault also refuses a post more than its `refDayBandBps` (Barbell
+   10%, qX20 · Triens 20%, qDEFI · qREV · qAI 25%) from the asset's day
+   anchor — the price before that UTC day's first post — and takes the
+   day's posts in one `setRefPrices`. The keeper reads the vault's code: on
+   such a vault each target is clamped to the band around today's anchor (a
+   bigger move goes to the band's edge today and the rest on the next UTC
+   day), stepped ≤ 14.9% inside it, and the day goes out as one
+   `setRefPrices` per step round (one, unless a band above 14.9% is crossed
+   in two steps). The deployed vaults keep one `setRefPrice` per step. A
+   refused post leaves only that asset for the day: the others are posted,
+   and the run reports the refusal (exit 1) at the end. Rehearsal:
+   `keeper/rehearse-day-band.mjs` on an anvil chain.
 3. **On a reconstitution day**, if the membership no longer matches the
    vault's registry, `keeper/pending-registry-{index}.json` is written with
    the adds, the removes, a `decisionSha256: null` placeholder and the exact
