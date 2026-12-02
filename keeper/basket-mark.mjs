@@ -41,6 +41,26 @@
  *       JSON is never overwritten either. Only a never-decided order for a
  *       different change is replaced.
  *
+ * Day band (2026-11-29, for the 2026-12 redeploy): a vault built from the
+ * source of 2026-11-28 (QuadrixBasketVault with refDayBandBps and
+ * setRefPrices — told apart from the deployed ones by its code, dayBandShape)
+ * also refuses every reference post more than refDayBandBps from the asset's
+ * day anchor (refAnchor: the price before that UTC day's first post), with
+ * RefDriftTooLarge. On such a vault the target of each asset is first clamped
+ * to [anchor − band, anchor + band] — anchor = refAnchor(asset).price when it
+ * is today's, else the current refPrice (the post makes it today's) — so a
+ * move bigger than the band goes to the band's edge today and the rest
+ * follows on the next UTC day's run. The steps toward that clamped target
+ * stay ≤ 14.9% (the ±15% per-post band), and the day's posts go out as ONE
+ * setRefPrices transaction per step round (normally one: all assets in one
+ * tx). A deployed vault (no day band) keeps one setRefPrice per step.
+ * A refused reference post (simulation or mined revert) no longer stops the
+ * run: that asset is left for the day, logged REFUSED, and the run goes on
+ * with the next asset; only at the very end (after part (c)) does the run
+ * throw, naming every refused post, so the failure is still seen. On the batched path a
+ * refused batch is retried asset by asset, so one bad asset cannot keep the
+ * others unposted.
+ *
  * Every chain write is skipped — with a line saying so — when KEEPER_PK is
  * absent, when the run is a dry run, or when basket.vault is null.
  * Auctions and rebalance execution are not implemented here; see
@@ -48,7 +68,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { createWalletClient, createPublicClient, http, defineChain, parseAbi, getAddress } from 'viem';
+import { createWalletClient, createPublicClient, http, defineChain, parseAbi, getAddress, toFunctionSelector } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { sendNonceSafe } from './nonce-race.mjs';
 
@@ -77,7 +97,28 @@ const VAULT_ABI = parseAbi([
   'function keeper() view returns (address)',
   'function setNav(uint256 newNavPerShare)',
   'function setRefPrice(address asset, uint256 price)',
+  'error NotKeeper()',
+  'error NavMoveTooLarge()',
+  'error RefDriftTooLarge()',
+  'error NotRegistryAsset()',
+  'error PriceOutOfRange()',
+  'error LengthMismatch()',
+  'error DuplicateAsset(address asset)',
 ]);
+/** Only on a day-band vault (dayBandShape). */
+const DAY_BAND_ABI = parseAbi([
+  'function refDayBandBps() view returns (uint256)',
+  'function refAnchor(address) view returns (uint256 price, uint64 day, uint64 from)',
+  'function setRefPrices(address[] assets_, uint256[] prices)',
+  'error NotKeeper()',
+  'error NavMoveTooLarge()',
+  'error RefDriftTooLarge()',
+  'error NotRegistryAsset()',
+  'error PriceOutOfRange()',
+  'error LengthMismatch()',
+  'error DuplicateAsset(address asset)',
+]);
+const DAY_BAND_SELECTORS = ['refDayBandBps()', 'setRefPrices(address[],uint256[])'].map((sig) => toFunctionSelector(sig));
 const ERC20_ABI = parseAbi(['function decimals() view returns (uint8)']);
 
 /**
@@ -123,6 +164,71 @@ export function toNav(level, navBase) {
   const v = Math.round((level / navBase) * 1e6);
   if (!(v > 0)) throw new Error(`nav computes to ${v}`);
   return BigInt(v);
+}
+
+/**
+ * Whether the vault's code is the day-band source (refDayBandBps and
+ * setRefPrices both dispatched: PUSH4 of each selector). Pure; exported for
+ * tests. The deployed baskets carry neither.
+ */
+export function dayBandShape(code) {
+  const c = String(code ?? '').toLowerCase();
+  const hits = DAY_BAND_SELECTORS.filter((sel) => c.includes(`63${sel.slice(2)}`));
+  if (hits.length === 1) throw new Error(`vault code dispatches only one of refDayBandBps / setRefPrices — not a vault this keeper knows`);
+  return hits.length === 2;
+}
+
+/**
+ * The day band's window around `anchor`, exactly as the contract tests it
+ * (drift = anchor × band / 10,000, floored; a post p is accepted when
+ * anchor − drift ≤ p ≤ anchor + drift). Pure; exported for tests.
+ */
+export function dayBandWindow(anchor, bandBps) {
+  anchor = BigInt(anchor);
+  const drift = (anchor * BigInt(bandBps)) / 10_000n;
+  return { lo: anchor - drift, hi: anchor + drift };
+}
+
+/**
+ * Today's anchor of an asset: refAnchor's price when its day is today (the
+ * keeper or another run already posted today), else the current reference
+ * (today's first post will record it as the anchor). Pure; exported for tests.
+ */
+export function todaysAnchor(refAnchor, current, today) {
+  const [price, day] = Array.isArray(refAnchor) ? refAnchor : [refAnchor.price, refAnchor.day];
+  return BigInt(day) === BigInt(today) && BigInt(price) !== 0n ? BigInt(price) : BigInt(current);
+}
+
+/** `target` clamped into the day band around `anchor`. Pure; exported for tests. */
+export function clampToDayBand(target, anchor, bandBps) {
+  const { lo, hi } = dayBandWindow(anchor, bandBps);
+  target = BigInt(target);
+  return target > hi ? hi : target < lo ? lo : target;
+}
+
+/**
+ * Step rounds for a batched post: round k holds every asset's k-th step, so
+ * no asset appears twice in one setRefPrices call (DuplicateAsset). `plans`
+ * is [{ address, steps: [bigint…] }]; each round entry keeps `plan`, the
+ * original object, so a refusal marks it for every later round. Pure;
+ * exported for tests.
+ */
+export function stepRounds(plans) {
+  const n = Math.max(0, ...plans.map((p) => p.steps.length));
+  const rounds = [];
+  for (let k = 0; k < n; k++) rounds.push(plans.filter((p) => p.steps.length > k).map((p) => ({ plan: p, address: p.address, symbol: p.symbol, price: p.steps[k] })));
+  return rounds;
+}
+
+/** Short reason from a viem error (the decoded custom error when there is one). */
+function why(e) {
+  let c = e;
+  for (let i = 0; c && i < 8; i++) {
+    if (c.data?.errorName) return c.data.errorName;
+    if (c.name === 'ContractFunctionRevertedError' && c.reason) return c.reason;
+    c = c.cause;
+  }
+  return String(e?.shortMessage ?? e?.message ?? e).split('\n')[0];
 }
 
 function log(index, msg) {
@@ -178,7 +284,8 @@ async function loadSecondSource(pricesB) {
  *  slot-refresh cost, the transaction ran out of gas, waitForTransactionReceipt
  *  returned the reverted receipt without throwing, the keeper logged it as
  *  posted, and the next step then failed simulation with NavMoveTooLarge. A
- *  setNav/setRefPrice post costs under 40k; 120k leaves the estimate out of it. */
+ *  setNav/setRefPrice post costs under 40k (a day-band vault's first post of
+ *  the day, writing both anchors, about 100k); 120k leaves the estimate out of it. */
 const POST_GAS = 120_000n;
 
 /** waitForTransactionReceipt resolves on a reverted receipt too. A reverted
@@ -208,16 +315,20 @@ export async function markBasket(args) {
     decimals: typeof v === 'string' ? null : (v.decimals ?? null),
   }));
   const pk = process.env.KEEPER_PK;
-  const canWrite = !!pk && !dryRun;
-  if (!pk) log(index, 'KEEPER_PK not set — computing every mark, posting none');
+  // args.clients — REHEARSAL ONLY (an anvil fork with an unlocked keeper):
+  // { publicClient, wallet } replace the GIWA clients and the key.
+  const injected = args.clients ?? null;
+  const canWrite = !dryRun && (!!pk || !!injected?.wallet);
+  if (!pk && !injected?.wallet) log(index, 'KEEPER_PK not set — computing every mark, posting none');
   else if (dryRun) log(index, 'dry run — computing every mark, posting none');
 
-  const publicClient = createPublicClient({ chain: giwaSepolia, transport: http() });
-  const wallet = canWrite
-    ? createWalletClient({ account: privateKeyToAccount(pk), chain: giwaSepolia, transport: http() })
-    : null;
+  const publicClient = injected?.publicClient ?? createPublicClient({ chain: giwaSepolia, transport: http() });
+  const wallet = !canWrite
+    ? null
+    : injected?.wallet ?? createWalletClient({ account: privateKeyToAccount(pk), chain: giwaSepolia, transport: http() });
 
   const posted = { nav: [], ref: {} };
+  const refused = [];
 
   // ---------------------------------------------------------------- (a) NAV
   const targetNav = toNav(level, navBase);
@@ -258,6 +369,17 @@ export async function markBasket(args) {
   }
 
   // ----------------------------------------------------- (b) reference prices
+  // The vault's shape: a day-band vault (source of 2026-11-28) bands every
+  // post against the day's anchor and takes the day's posts in one
+  // setRefPrices; a deployed vault does neither.
+  const banded = dayBandShape(await publicClient.getCode({ address: vault }));
+  const bandBps = banded ? await publicClient.readContract({ address: vault, abi: DAY_BAND_ABI, functionName: 'refDayBandBps' }) : null;
+  // The contract's UTC day is block.timestamp / 1 day — the chain's clock,
+  // not this machine's (a rehearsal fork may be time-shifted).
+  const today = banded ? (await publicClient.getBlock({ blockTag: 'latest' })).timestamp / 86_400n : null;
+  if (banded) log(index, `ref: day-band vault — refDayBandBps ${bandBps} (${Number(bandBps) / 100}%), UTC day ${today}; steps ≤ ${Number(STEP_BPS) / 100}% toward the target clamped to the band; the day's posts in one setRefPrices`);
+
+  const plans = []; // [{ symbol, address, target, steps }]
   for (const a of registered) {
     const px = prices[a.symbol];
     if (!(px > 0)) {
@@ -276,6 +398,8 @@ export async function markBasket(args) {
       // price the band then needs ~15 posts to walk back) and a second source
       // within FIRST_PRICE_TOL — or that one post is skipped, loudly. fill()
       // fails closed (PriceUnset) until it is posted; exits are unaffected.
+      // (A day-band vault commits every asset's first price at admission, so
+      // its references are never 0.)
       const onchainDecimals = a.decimals == null ? decimals : Number(await publicClient.readContract({ address: a.address, abi: ERC20_ABI, functionName: 'decimals' }));
       if (onchainDecimals !== decimals) {
         log(index, `ref ${a.symbol}: FIRST POST SKIPPED — reference unset on chain; the rulebook says ${decimals} decimals but ${a.address} reports ${onchainDecimals}; a first price sized to the wrong decimals is off by 10× per decimal. Fix basket.assets.${a.symbol}.decimals (or let keeper/basket-recon.mjs first-prices post it from the plan)`);
@@ -295,24 +419,103 @@ export async function markBasket(args) {
       log(index, `ref ${a.symbol}: first post (band-free) passes the gate — ${onchainDecimals} decimals read from the mock, B ${pb} (${B.label}) is ${Math.round(apart * 10_000)} bp from A ${px}`);
     }
     const target = toRefPrice(px, decimals);
+    let goal = target;
+    let note = '';
+    if (banded && current !== 0n) {
+      const anchorRec = await publicClient.readContract({ address: vault, abi: DAY_BAND_ABI, functionName: 'refAnchor', args: [a.address] });
+      const anchor = todaysAnchor(anchorRec, current, today);
+      goal = clampToDayBand(target, anchor, bandBps);
+      if (goal !== target) {
+        const { lo, hi } = dayBandWindow(anchor, bandBps);
+        note = `; DAY BAND: target is outside today's window [${lo}, ${hi}] around anchor ${anchor} — posting the band's edge ${goal} today, the rest on the next UTC day's run`;
+      }
+    }
     // An unchanged price is still re-posted: the post refreshes
     // refPriceUpdatedAt, which the v3.1 fill() guard reads.
-    const steps = current === target ? [target] : stepsTo(current, target);
-    log(index, `ref ${a.symbol}: onchain ${current} → ${target} (price ${px}, ${decimals} dec); ${steps.length} step(s)`);
-    posted.ref[a.symbol] = [];
-    for (const step of steps) {
+    let steps;
+    try {
+      steps = current === goal ? [goal] : stepsTo(current, goal);
+    } catch (e) {
+      log(index, `ref ${a.symbol}: REFUSED — ${e.message}; left for today, next asset`);
+      refused.push({ symbol: a.symbol, address: a.address, price: goal.toString(), reason: e.message });
+      continue;
+    }
+    log(index, `ref ${a.symbol}: onchain ${current} → ${goal} (price ${px}, ${decimals} dec); ${steps.length} step(s)${note}`);
+    plans.push({ symbol: a.symbol, address: a.address, target: goal, steps });
+  }
+
+  // Sending. A refused post leaves that one asset for the day; the others go on.
+  const refuse = (p, price, reason) => {
+    log(index, `  REFUSED ${p.symbol} at ${price}: ${reason} — left for today, next asset`);
+    refused.push({ symbol: p.symbol, address: p.address, price: price.toString(), reason });
+    (p.plan ?? p).dropped = true; // the original plan: later step rounds skip it
+  };
+  const postOne = async (p, price) => {
+    if (!canWrite) {
+      log(index, `  would setRefPrice(${p.address}, ${price})`);
+      return true;
+    }
+    try {
+      await publicClient.simulateContract({ account: wallet.account, address: vault, abi: VAULT_ABI, functionName: 'setRefPrice', args: [p.address, price] });
+    } catch (e) {
+      refuse(p, price, `simulation: ${why(e)}`);
+      return false;
+    }
+    let hash;
+    try {
+      hash = await sendNonceSafe(() => wallet.writeContract({ address: vault, abi: VAULT_ABI, functionName: 'setRefPrice', args: [p.address, price], gas: POST_GAS }));
+      await requireMined(publicClient, hash, `setRefPrice(${p.symbol}, ${price})`);
+    } catch (e) {
+      refuse(p, price, why(e));
+      return false;
+    }
+    (posted.ref[p.symbol] ??= []).push({ price: price.toString(), txHash: hash });
+    log(index, `  setRefPrice(${p.symbol}, ${price}) tx=${hash}`);
+    return true;
+  };
+
+  if (!banded) {
+    // A deployed vault: one setRefPrice per step, asset by asset.
+    for (const p of plans) {
+      posted.ref[p.symbol] = [];
+      for (const step of p.steps) {
+        if (!(await postOne(p, step))) break; // later steps would start from a state the chain never reached
+      }
+    }
+  } else {
+    for (const [k, round] of stepRounds(plans).entries()) {
+      const live = round.filter((p) => !p.plan.dropped);
+      if (live.length === 0) continue;
+      const addrs = live.map((p) => p.address);
+      const px = live.map((p) => p.price);
+      const label = `setRefPrices(${live.length} asset(s)${k > 0 ? `, step round ${k + 1}` : ''})`;
       if (!canWrite) {
-        log(index, `  would setRefPrice(${a.address}, ${step})`);
+        log(index, `  would ${label}: ${live.map((p) => `${p.symbol}=${p.price}`).join(', ')}`);
         continue;
       }
-      const hash = await sendNonceSafe(() => wallet.writeContract({
-        address: vault, abi: VAULT_ABI, functionName: 'setRefPrice', args: [a.address, step], gas: POST_GAS,
-      }));
-      await requireMined(publicClient, hash, `setRefPrice(${a.symbol}, ${step})`);
-      posted.ref[a.symbol].push({ price: step.toString(), txHash: hash });
-      log(index, `  setRefPrice(${a.symbol}, ${step}) tx=${hash}`);
+      let ok = false;
+      let reason = '';
+      try {
+        await publicClient.simulateContract({ account: wallet.account, address: vault, abi: DAY_BAND_ABI, functionName: 'setRefPrices', args: [addrs, px] });
+        const hash = await sendNonceSafe(() => wallet.writeContract({
+          address: vault, abi: DAY_BAND_ABI, functionName: 'setRefPrices', args: [addrs, px], gas: 100_000n + 100_000n * BigInt(live.length),
+        }));
+        await requireMined(publicClient, hash, label);
+        for (const p of live) (posted.ref[p.symbol] ??= []).push({ price: p.price.toString(), txHash: hash });
+        log(index, `  ${label} tx=${hash}: ${live.map((p) => `${p.symbol}=${p.price}`).join(', ')}`);
+        ok = true;
+      } catch (e) {
+        reason = why(e);
+      }
+      if (!ok) {
+        // One refused element reverts the whole batch. Post the round asset
+        // by asset so the refused one is the only one left for today.
+        log(index, `  ${label} refused (${reason}) — posting this round asset by asset`);
+        for (const p of live) await postOne(p, p.price);
+      }
     }
   }
+  if (refused.length) log(index, `ref: ${refused.length} post(s) REFUSED today — ${refused.map((r) => `${r.symbol} (${r.reason})`).join('; ')}; ${Object.keys(posted.ref).filter((k) => posted.ref[k].length).length} asset(s) posted`);
 
   // -------------------------------------------- (c) registry diff on recon days
   // Against the registry, not the rulebook: a name listed in basket.assets
@@ -386,7 +589,15 @@ export async function markBasket(args) {
     for (const c of pending.calls) log(index, `  would call: ${c}`);
   }
 
-  return { skipped: canWrite ? null : 'no-key-or-dry-run', posted, adds, removes };
+  // A refused post is reported as a failed run — but only now, after every
+  // other asset was posted and the registry diff was done, so one refused
+  // asset never leaves the others unposted.
+  if (refused.length) {
+    const e = new Error(`basket ${index}: ${refused.length} reference post(s) refused — ${refused.map((r) => `${r.symbol} (${r.reason})`).join('; ')}; ${Object.values(posted.ref).filter((x) => x.length).length} other asset(s) posted`);
+    e.result = { posted, refused };
+    throw e;
+  }
+  return { skipped: canWrite ? null : 'no-key-or-dry-run', posted, refused, adds, removes, dayBand: banded ? Number(bandBps) : null };
 }
 
 function fmt6(v) {
