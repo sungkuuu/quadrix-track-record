@@ -1,6 +1,6 @@
 {
-  "updatedAt": "2026-12-02T05:18:09.063Z",
-  "level": 82.05031453861437,
+  "updatedAt": "2026-12-04T01:14:15.373Z",
+  "level": 77.41168071068779,
   "sleeves": {
     "monetary": {
       "units": {
@@ -9,8 +9,8 @@
     },
     "workingCapital": {
       "units": 40,
-      "unitValue": 1.0078030085850096,
-      "lastAccrual": "2026-12-02",
+      "unitValue": 1.0080312886379128,
+      "lastAccrual": "2026-12-04",
       "proxy": "DTB3"
     }
   },
@@ -23,7 +23,7 @@
   "onNotice": [],
   "stalePrices": {
     "BTC": {
-      "price": 60087,
+      "price": 53396,
       "runs": 0
     }
   }
