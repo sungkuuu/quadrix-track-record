@@ -42,3 +42,5 @@
 {"date":"2026-12-02","seq":26,"step":1,"of":1,"nav":47975281,"indexLevel":47975281,"tx":"0x8daf01971204c60b70f77c0c4b75e88d3a76ff262a00d7bbfe44b67ae93306c4","block":42843671}
 {"date":"2026-12-04","seq":28,"step":1,"of":2,"nav":59969101,"indexLevel":60899981,"tx":"0xbe4b137abe9e686b5fcf03888f2daa2b48ecfb774ce3a56c540ba75529d69169","block":43001849}
 {"date":"2026-12-04","seq":28,"step":2,"of":2,"nav":60899981,"indexLevel":60899981,"tx":"0x6519511ef3e854ed66dd3f0a447bbcfcaca644ec86fffa76947752c13c9dc6e4","block":43001853}
+{"date":"2026-12-05","seq":29,"step":1,"of":2,"nav":76124976,"indexLevel":79105573,"tx":"0x4864662aa4961bb05fba7fa77780dd2f9811325aceec6c57e1596fdf742b6e9e","block":43112870}
+{"date":"2026-12-05","seq":29,"step":2,"of":2,"nav":79105573,"indexLevel":79105573,"tx":"0x60ac1dfe551013b2130730e7b44e515eb1ad1f18141e5f36461c65bee042273b","block":43112873}
