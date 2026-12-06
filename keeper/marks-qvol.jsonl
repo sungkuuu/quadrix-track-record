@@ -44,3 +44,4 @@
 {"date":"2026-12-04","seq":28,"step":2,"of":2,"nav":60899981,"indexLevel":60899981,"tx":"0x6519511ef3e854ed66dd3f0a447bbcfcaca644ec86fffa76947752c13c9dc6e4","block":43001853}
 {"date":"2026-12-05","seq":29,"step":1,"of":2,"nav":76124976,"indexLevel":79105573,"tx":"0x4864662aa4961bb05fba7fa77780dd2f9811325aceec6c57e1596fdf742b6e9e","block":43112870}
 {"date":"2026-12-05","seq":29,"step":2,"of":2,"nav":79105573,"indexLevel":79105573,"tx":"0x60ac1dfe551013b2130730e7b44e515eb1ad1f18141e5f36461c65bee042273b","block":43112873}
+{"date":"2026-12-06","seq":30,"step":1,"of":1,"nav":78957382,"indexLevel":78957382,"tx":"0xd7d0efe8b1079d51da0f53903a309e1a049e857a684bf3d10f2b05be67ffed32","block":43198420}
