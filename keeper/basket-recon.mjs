@@ -148,6 +148,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createWalletClient, http, getAddress, isAddress, keccak256, encodeAbiParameters, encodeFunctionData, parseEventLogs, parseAbi, maxUint256 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { isNonceRace } from './nonce-race.mjs';
+import { dayBandShape } from './basket-mark.mjs';
 import {
   INDEXES, GIWA_RPC, GIWA_CHAIN_ID, VAULT_ABI, ERC20_ABI, DECISIONS_LEDGER,
   chainFor, isLocalRpc, sleep, makeReader, readVault, toRefPrice, bpsDiff, sha256,
@@ -1990,6 +1991,69 @@ export async function reconcileSession(ctx, v, { cancelOrphans = false, halt = f
   return adoptedSeqs;
 }
 
+// ------------------------------------------------- loss anchors (day band)
+const ANCHOR_ABI = parseAbi([
+  'function refAnchor(address) view returns (uint256 price, uint64 day, uint64 from)',
+  'function refAnchorPrev(address) view returns (uint256 price, uint64 day, uint64 from)',
+]);
+
+/**
+ * The contract's _tryLossAnchor, in JS: whether a fill leg on `asset` would
+ * find a loss anchor (else StaleAnchor), at UTC day `today`. `anchor` and
+ * `prev` are refAnchor / refAnchorPrev as [price, day, from]. Pure;
+ * exported for tests.
+ */
+export function lossAnchorOk(anchor, prev, today) {
+  const rec = (x) => ({ price: BigInt(x[0] ?? x.price), day: BigInt(x[1] ?? x.day), from: BigInt(x[2] ?? x.from) });
+  const r = rec(anchor);
+  const t = BigInt(today);
+  let y;
+  if (r.day === t) y = rec(prev);
+  else if (r.day + 1n === t) y = r;
+  else return false;
+  return !(y.price === 0n || y.from / 86_400n + 3n < t);
+}
+
+/** Whether the plan's vault is a day-band vault (loss anchors: fills need two
+ *  UTC days of posts first). Read from its code once. */
+async function isDayBandVault(ctx) {
+  if (ctx.dayBand != null) return ctx.dayBand;
+  ctx.dayBand = dayBandShape(await ctx.pc.getCode({ address: ctx.plan.vault }));
+  return ctx.dayBand;
+}
+
+/**
+ * On a day-band vault, every fill leg takes its loss anchor — yesterday's
+ * start price, from a post — and reverts StaleAnchor without one. An asset
+ * admitted (or a vault deployed) on UTC day A has one from day A + 2 on — the
+ * third UTC day — provided the daily mark posted it on A, A + 1 and A + 2.
+ * Returns the traded assets (both legs of every planned trade, and every
+ * removal still in the registry) that have none today; [] on a deployed
+ * vault.
+ */
+export async function assetsWithoutLossAnchor(ctx, v) {
+  if (!(await isDayBandVault(ctx))) return [];
+  const today = v.block.timestamp / 86_400n;
+  const want = new Map();
+  for (const t of ctx.plan.trades ?? []) {
+    if (t.sellAddress) want.set(getAddress(t.sellAddress), t.sell);
+    if (t.buyAddress) want.set(getAddress(t.buyAddress), t.buy);
+  }
+  for (const a of v.assets) if (a.inRemoval) want.set(a.address, ctx.plan.removes?.find((r) => r.address === a.address)?.symbol ?? a.onchainSymbol ?? a.address);
+  const out = [];
+  for (const [address, symbol] of want) {
+    const anchor = await readNow(ctx, `refAnchor ${symbol}`, { address: ctx.plan.vault, abi: ANCHOR_ABI, functionName: 'refAnchor', args: [address] });
+    const prev = await readNow(ctx, `refAnchorPrev ${symbol}`, { address: ctx.plan.vault, abi: ANCHOR_ABI, functionName: 'refAnchorPrev', args: [address] });
+    if (!lossAnchorOk(anchor, prev, today)) out.push({ symbol, address });
+  }
+  return out;
+}
+
+function anchorWaitMessage(missing, v) {
+  const day = new Date(Number(v.block.timestamp) * 1000).toISOString().slice(0, 10);
+  return `no loss anchor yet for ${missing.map((m) => m.symbol).join(', ')} (UTC ${day}) — on a day-band vault a fill needs the asset posted on two earlier UTC days (refAnchorPrev); open the auctions on the third UTC day from admission or deploy, with the daily mark posting every day in between`;
+}
+
 export async function stageAuctions(ctx) {
   const { plan, log, o } = ctx;
   requirePlanFresh(ctx);
@@ -2006,6 +2070,10 @@ export async function stageAuctions(ctx) {
     const symOf = (a) => [...plan.adds, ...plan.registry].find((x) => x.address && getAddress(x.address) === a.address)?.symbol ?? a.address;
     if (unposted.length) throw new Refused(`never posted since admission (committed price only): ${unposted.map(symOf).join(', ')} — run first-prices for the plan's adds (the daily mark posts the others) before trading`);
   }
+  // Day-band vault: no auction before every traded asset has a loss anchor
+  // (an auction opened earlier would only revert StaleAnchor at its fill).
+  const noAnchor = await assetsWithoutLossAnchor(ctx, v);
+  if (noAnchor.length) throw new Refused(anchorWaitMessage(noAnchor, v));
   if (!v.biddingOpen) {
     const isB = await readNow(ctx, 'isBidder', { address: plan.vault, abi: VAULT_ABI, functionName: 'isBidder', args: [ctx.bidderAddr] });
     if (!isB) throw new Refused(`bidder ${ctx.bidderAddr} is not whitelisted (isBidder false, biddingOpen false) — owner setBidder first`);
@@ -2158,6 +2226,15 @@ export async function runDay7(ctx) {
   await requireSizingBeforeExecute(ctx);
   await run('execute', stageExecute);
   await run('first-prices', stageFirstPrices);
+  // Day-band vault: the adds were admitted today, so no fill can find a loss
+  // anchor before the third UTC day. The session ends here, not refused:
+  // execute and first prices are done; the auctions stage runs then.
+  const v = await vaultNow(ctx, 'loss anchors after first prices');
+  const noAnchor = await assetsWithoutLossAnchor(ctx, v);
+  if (noAnchor.length) {
+    ctx.log(`— auctions: not today — ${anchorWaitMessage(noAnchor, v)}. day7 stops after first-prices (nothing failed); run --stage auctions then, with a plan made that day`);
+    return;
+  }
   await run('auctions', stageAuctions);
   await run('finalize', stageFinalize);
   await run('verify', stageVerify);
