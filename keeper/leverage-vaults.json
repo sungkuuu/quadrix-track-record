@@ -2,12 +2,12 @@
   "_doc": "Testnet mark vaults of the leverage series and the qVOL display vault (QuadrixIndexVault, deployed with deposit cap 0 by keeper/deploy-mark-vault.mjs). Not part of the rulebook: a vault displays the level, it is not the rule. address null = no vault (marks skipped); gate null = the owner has not chosen the mark gate (marks skipped). gate {\"mode\":\"step\"} marks in steps inside the contract bound, never stopping on size; {\"mode\":\"halt\",\"pct\":15} stops the marks when the move exceeds pct and waits for a person. qvol: share price = the qVOL value cut to the contract unit (navPerShare = n6 = floor(x x 1,000,000), x = the unrounded record value; a truncation that rounds down; no two-decimal rounding and no half-way rule in the keeper); its deposit cap stays 0.",
   "qbtc2x": {
     "chainId": 91342,
-    "address": "0x8b0200B7e920a7fB06e94890d5Efb6aB7d2C1378",
+    "address": "0x5BF317236845D11F6ADF88a8D052988718ea3eDC",
     "gate": {
       "mode": "step"
     },
-    "deployTx": "0xa2fda8d35a4c2d581080f49675e1b4b710a50129e3b499501ecf8b3ebc67e0d9",
-    "block": 39224755
+    "deployTx": "0xffcd8cf29db3821cfdbb6d04833341ad7ff4c6784dbf5191760d076cf3e857b5",
+    "block": 43367414
   },
   "qeth2x": {
     "chainId": 91342,
@@ -20,20 +20,20 @@
   },
   "qeth15": {
     "chainId": 91342,
-    "address": "0x5F1FE9E18a2beeE8Bb4Ec6f15571d6ba4BbC19F6",
+    "address": "0x6EE5da8535E224d2c0b5A2327F37Fb6414f4224C",
     "gate": {
       "mode": "step"
     },
-    "deployTx": "0xe5ff35f50e1c60ee6c5da52527ba998b3da25b76e98e7a1b548cb0064a121e23",
-    "block": 39228502
+    "deployTx": "0x273d3e0f4eb4f0d153eaa6e2b256e2df454e9f50a7b49f612d8b2df24aabf470",
+    "block": 43367468
   },
   "qvol": {
     "chainId": 91342,
-    "address": "0xE927e645f139c240EFaa4b55F889CABF73508Bdc",
+    "address": "0x0e9A12908FdAea2Aeb5e9953aCA2DEc3E6B66dBB",
     "gate": {
       "mode": "step"
     },
-    "deployTx": "0x5807cad3aec45615bd40c2d6b968a34c6a5f053ef994666fc241451cb3dca6c4",
-    "block": 40498144
+    "deployTx": "0x81170305c249917108c35bfbe63e78823df9264537a942a1e79d4c6ae5636ba7",
+    "block": 43367522
   }
 }
