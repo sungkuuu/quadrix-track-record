@@ -2609,6 +2609,55 @@ async function reconDeferralReason(dateStr) {
   return deferred;
 }
 
+/** qAI's daily price overlay (qai.md §6): qAI holds names below the top-500
+ *  cut, so the two AI category pulls — price and market cap of their own —
+ *  fill every symbol the top-500 map has no usable price for. Order of
+ *  precedence on a symbol collision: the top-500 row first, then the
+ *  categories in rulebook order, and within a pull the first (largest)
+ *  row with a price above zero. 2026-09-29: when a category pull is
+ *  unreachable the overlay is PRICES ONLY from CoinPaprika's full ticker
+ *  list (rulebook marketCapPriceVolume fallback); membership is not read
+ *  here, so nothing is decided on it. Mutates `priceNow` and `marketsBySym`
+ *  (the latter may be null); returns true when CoinPaprika was used. Shared
+ *  by the daily mark and the re-post path so both price a held name alike. */
+async function overlayQaiCategoryPrices(dateStr, priceNow, marketsBySym) {
+  const overlay = (rows) => {
+    for (const row of rows) {
+      if (!(priceNow[row.symbol] > 0) && row.price > 0) priceNow[row.symbol] = row.price;
+      if (marketsBySym && !marketsBySym.has(row.symbol)) marketsBySym.set(row.symbol, row);
+    }
+  };
+  let overlayFromPaprika = false;
+  for (const cat of RULEBOOK.universe.coingeckoCategories) {
+    let rows;
+    try {
+      rows = await fetchCoinGeckoCategoryLive(cat, dateStr);
+    } catch (e) {
+      console.warn(`  category ${cat}: ${e.message} — prices for names outside the top-500 pull come from CoinPaprika`);
+      categorySources[cat] = `${categorySources[cat] ?? 'unavailable'}; held names priced from coinpaprika, membership not read`;
+      overlayFromPaprika = true;
+      continue;
+    }
+    overlay(rows);
+  }
+  if (overlayFromPaprika) overlay(await fetchCoinPaprikaRows());
+  return overlayFromPaprika;
+}
+
+/** The price map of the re-post path (today's record line already exists):
+ *  the top-500 pull and, for qAI, the same category overlay and constant
+ *  1.0 cash as the daily mark. A name still without a usable price is left
+ *  out of the map, so the caller's fail-closed check defers the marks. */
+async function repostPrices(dateStr) {
+  const mk = await fetchCoinGeckoMarketsTop500(dateStr);
+  const px = Object.fromEntries([...bySymbol(mk).entries()].map(([s, m]) => [s, m.price]));
+  if (INDEX === 'qai') {
+    await overlayQaiCategoryPrices(dateStr, px, null);
+    px[CASH_SYM] = 1;
+  }
+  return px;
+}
+
 /** `sources.categorySource` for the record: one string, or null when no
  *  category was touched this run. */
 function describeCategorySources() {
@@ -2633,12 +2682,7 @@ async function main() {
     // the state the earlier run left, without touching the record.
     const st = fs.existsSync(STATE_PATH) ? JSON.parse(fs.readFileSync(STATE_PATH, 'utf8')) : null;
     if (st?.units && RULEBOOK.basket?.vault) {
-      const mk = await fetchCoinGeckoMarketsTop500(dateStr);
-      const px = Object.fromEntries([...bySymbol(mk).entries()].map(([s, m]) => [s, m.price]));
-      // qAI cash is a position priced at a constant 1.0 (qai.md §6), exactly
-      // as in the daily mark below; without it a cash-holding qAI book would
-      // count as unpriced here.
-      if (INDEX === 'qai') px[CASH_SYM] = 1;
+      const px = await repostPrices(dateStr);
       // Fail-closed, as every basket mark (deferBasketMarks).
       const missing = unpricedMembers(Object.keys(st.units), px);
       if (missing.length) {
@@ -2674,30 +2718,8 @@ async function main() {
   // held name at nothing. Cash is priced at a constant 1.0 (qai.md §6: no
   // interest) so it rides through the tolerance and mark paths as a position.
   if (INDEX === 'qai') {
-    // 2026-09-29: when a category pull is unreachable the overlay is PRICES
-    // ONLY from CoinPaprika's full ticker list (rulebook marketCapPriceVolume
-    // fallback). Membership is not read here, so nothing is decided on it.
-    let overlayFromPaprika = false;
-    for (const cat of RULEBOOK.universe.coingeckoCategories) {
-      let rows;
-      try {
-        rows = await fetchCoinGeckoCategoryLive(cat, dateStr);
-      } catch (e) {
-        console.warn(`  category ${cat}: ${e.message} — prices for names outside the top-500 pull come from CoinPaprika`);
-        categorySources[cat] = `${categorySources[cat] ?? 'unavailable'}; held names priced from coinpaprika, membership not read`;
-        overlayFromPaprika = true;
-        continue;
-      }
-      for (const row of rows) {
-        if (!(priceNow[row.symbol] > 0) && row.price > 0) priceNow[row.symbol] = row.price;
-        if (!marketsBySym.has(row.symbol)) marketsBySym.set(row.symbol, row);
-      }
-    }
+    const overlayFromPaprika = await overlayQaiCategoryPrices(dateStr, priceNow, marketsBySym);
     if (overlayFromPaprika) {
-      for (const row of await fetchCoinPaprikaRows()) {
-        if (!(priceNow[row.symbol] > 0) && row.price > 0) priceNow[row.symbol] = row.price;
-        if (!marketsBySym.has(row.symbol)) marketsBySym.set(row.symbol, row);
-      }
       // A held name with no price would be valued at nothing by the mark
       // below. On a day already running on a fallback, stop instead.
       const unpriced = incumbents.filter((s) => s !== CASH_SYM && !(priceNow[s] > 0));
