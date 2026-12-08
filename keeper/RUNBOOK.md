@@ -812,6 +812,11 @@ whose `symbol()` is the index's ticker. There is no unpause action in
 is checked before every owner action (set-guardian, open-deposits, pause):
 the address must run the artifact's code, answer the index's ticker and have
 the signer as its keeper, or nothing is sent.
+From 2026-12-08 the artifact is the code of the vaults deployed that day,
+whose constructor takes the guardian: the tool refuses a deployment with it
+(the deployment path above was written for the constructor without it) and
+runs the owner actions as before. Its tests run the deployment path on the
+artifact before that day, kept as a test fixture.
 Every transaction is signed first and its hash and nonce are written to
 `keeper/mark-vaults.jsonl` as a `signed` line before it is broadcast.
 On a re-run, a `signed` line with no receipt line is looked up on the chain

@@ -18,7 +18,10 @@
  *     and a guardian other than 0;
  *   - a deployment whose setGuardian did not complete is not written to the
  *     registry; once a person writes it, --action set-guardian finishes it;
- *   - the artifact is the build whose fingerprint it states.
+ *   - the artifact is the build whose fingerprint it states (the live one and
+ *     the sandbox's, the one before 2026-12-08 that the deployment tests run);
+ *   - the live artifact (constructor with the guardian): owner actions work on
+ *     a vault running its code; a deployment is refused before anything is sent.
  * The tool writes under keeper/dryrun/ for a local RPC; it runs here from this
  * file's own copy of keeper/ (deploy-mark-vault-sandbox.mjs), so the real
  * keeper/dryrun/ is never touched.
@@ -33,8 +36,9 @@ import http from 'node:http';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { decodeFunctionData, encodeFunctionResult, getAddress, keccak256, toHex, zeroAddress, parseAbi, parseTransaction, serializeTransaction } from 'viem';
-import { ARTIFACT, expectedRuntime, MOCK_USD, NAMES, REFERENCE_INDEX, guardianProblems, referenceVault } from '../deploy-mark-vault.mjs';
-import { keeperSandbox } from './deploy-mark-vault-sandbox.mjs';
+import { ARTIFACT as LIVE_ARTIFACT, CTOR_GUARDIAN, MOCK_USD, NAMES, REFERENCE_INDEX, guardianProblems, referenceVault } from '../deploy-mark-vault.mjs';
+// the artifact the sandbox runs (the one before 2026-12-08: see deploy-mark-vault-sandbox.mjs)
+import { keeperSandbox, FLOW_ARTIFACT as ARTIFACT, flowExpectedRuntime as expectedRuntime, LIVE_ARTIFACT_PATH } from './deploy-mark-vault-sandbox.mjs';
 
 // this file's own copy of keeper/ with a fixed registry (see deploy-mark-vault-sandbox.mjs): the tool runs there and writes its dryrun/ there
 const KEEPER_DIR = keeperSandbox();
@@ -153,9 +157,9 @@ function server({ receipts = true, lagReads = 0, ref = {}, revertSetGuardian = f
   return new Promise((resolve) => srv.listen(0, '127.0.0.1', () => resolve({ srv, url: `http://127.0.0.1:${srv.address().port}`, calls, sent, st })));
 }
 
-function runTool(args, { killAfterMs = null } = {}) {
+function runTool(args, { killAfterMs = null, keeper = KEEPER_DIR } = {}) {
   return new Promise((resolve) => {
-    const p = spawn(process.execPath, [path.join(KEEPER_DIR, 'deploy-mark-vault.mjs'), ...args], { env: { PATH: process.env.PATH } });
+    const p = spawn(process.execPath, [path.join(keeper, 'deploy-mark-vault.mjs'), ...args], { env: { PATH: process.env.PATH } });
     let out = '';
     p.stdout.on('data', (d) => (out += d));
     p.stderr.on('data', (d) => (out += d));
@@ -433,23 +437,69 @@ test('a setGuardian that does not complete leaves the registry unwritten; the de
   }
 });
 
-test('the artifact is the build it states — immutables-zero codehash 0x4a333ad4…, metadata tail 53 bytes, 6,135 runtime bytes, setGuardian in the ABI, no local path', () => {
-  const code = ARTIFACT.deployedBytecode.replace(/^0x/, '').toLowerCase();
+/** The fingerprint checks of an artifact file: immutables-zero codehash, executable hash, runtime size, metadata tail, guardian ABI, no local path. */
+function fingerprint(art, file, { codehash, runtimeBytes, builtAt, ctorInputs }) {
+  const code = art.deployedBytecode.replace(/^0x/, '').toLowerCase();
   const b = code.split('');
-  for (const r of Object.values(ARTIFACT.immutableReferences).flat()) for (let i = r.start * 2; i < (r.start + r.length) * 2; i++) b[i] = '0';
+  for (const r of Object.values(art.immutableReferences).flat()) for (let i = r.start * 2; i < (r.start + r.length) * 2; i++) b[i] = '0';
   const zero = b.join('');
-  assert.equal(keccak256(`0x${zero}`), '0x4a333ad4d0a7394817991d41b046ffee2b044eb8215c7715cd0bd156411bc1ab');
-  assert.equal(keccak256(`0x${zero}`), ARTIFACT.build.codehashImmutablesZero);
-  assert.equal(keccak256(`0x${zero.slice(0, zero.length - ARTIFACT.metadataBytes * 2)}`), ARTIFACT.build.executableHash);
-  assert.equal(code.length / 2, 6135);
-  assert.equal(ARTIFACT.build.runtimeBytes, 6135);
-  assert.equal(ARTIFACT.metadataBytes, parseInt(code.slice(-4), 16) + 2);
-  assert.equal(ARTIFACT.metadataBytes, 53);
-  assert.equal(Object.values(ARTIFACT.immutableReferences).flat().length, 6);
-  for (const fn of ['setGuardian', 'guardian', 'disableKeeper', 'pendingOwner', 'acceptOwnership']) assert.ok(ARTIFACT.abi.some((f) => f.name === fn), fn);
-  assert.equal(ARTIFACT.source.builtAt, '9d6ade4da3d88a8611d34806f38738704d1304b2');
-  const text = fs.readFileSync(path.join(KEEPER_DIR, 'artifacts', 'QuadrixIndexVault.json'), 'utf8');
-  assert.doesNotMatch(text, /\/Users\/|\/home\/|\/private\/|\/tmp\/|C:\\\\/);
+  assert.equal(keccak256(`0x${zero}`), codehash);
+  assert.equal(keccak256(`0x${zero}`), art.build.codehashImmutablesZero);
+  assert.equal(keccak256(`0x${zero.slice(0, zero.length - art.metadataBytes * 2)}`), art.build.executableHash);
+  assert.equal(code.length / 2, runtimeBytes);
+  assert.equal(art.build.runtimeBytes, runtimeBytes);
+  assert.equal(art.metadataBytes, parseInt(code.slice(-4), 16) + 2);
+  assert.equal(art.metadataBytes, 53);
+  assert.equal(Object.values(art.immutableReferences).flat().length, 6);
+  for (const fn of ['setGuardian', 'guardian', 'disableKeeper', 'pendingOwner', 'acceptOwnership']) assert.ok(art.abi.some((f) => f.name === fn), fn);
+  assert.equal(art.source.builtAt, builtAt);
+  assert.equal(art.abi.find((f) => f.type === 'constructor').inputs.length, ctorInputs);
+  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /\/Users\/|\/home\/|\/private\/|\/tmp\/|C:\\\\/);
+}
+
+test('the artifact is the build it states — immutables-zero codehash 0x41c06dd7…, metadata tail 53 bytes, 6,433 runtime bytes, setGuardian in the ABI, the guardian in the constructor, no local path', () => {
+  fingerprint(LIVE_ARTIFACT, LIVE_ARTIFACT_PATH, { codehash: '0x41c06dd742562ebc774aa4fc68b48b74a435f402f74a4682d5fc05ea5ca2343f', runtimeBytes: 6433, builtAt: '5c0dfc8a0d4dace197617ca6f5561e034228d8a9', ctorInputs: 6 });
+  assert.equal(CTOR_GUARDIAN, true);
+});
+
+test('the sandbox artifact (before 2026-12-08) is the build it states — immutables-zero codehash 0x4a333ad4…, metadata tail 53 bytes, 6,135 runtime bytes, setGuardian in the ABI, no local path', () => {
+  fingerprint(ARTIFACT, path.join(KEEPER_DIR, 'artifacts', 'QuadrixIndexVault.json'), { codehash: '0x4a333ad4d0a7394817991d41b046ffee2b044eb8215c7715cd0bd156411bc1ab', runtimeBytes: 6135, builtAt: '9d6ade4da3d88a8611d34806f38738704d1304b2', ctorInputs: 5 });
+});
+
+test('the live artifact (constructor with the guardian): open-deposits on a vault that runs its code is simulated; on a vault that runs the code before 2026-12-08 it is REFUSED; a deployment is REFUSED before anything is sent', async () => {
+  const k = keeperSandbox('mark-vault-live-artifact-', { artifact: LIVE_ARTIFACT_PATH });
+  // a local RPC reads keeper/dryrun/leverage-vaults.json: here the fixture registry with its addresses (qbtc2x = the reference vault)
+  fs.mkdirSync(path.join(k, 'dryrun'), { recursive: true });
+  fs.copyFileSync(path.join(k, 'leverage-vaults.json'), path.join(k, 'dryrun', 'leverage-vaults.json'));
+  const liveCode = LIVE_ARTIFACT.deployedBytecode.replace(/a2646970667358221220[0-9a-f]{64}/, `a2646970667358221220${'1'.repeat(64)}`);
+  let s = await server({ ref: { code: liveCode } });
+  try {
+    Object.assign(s.st[REF], { keeper: FROM, owner: FROM });
+    let r = await runTool(['--index', 'qbtc2x', '--action', 'open-deposits', '--cap', '1000000000000', '--rpc', s.url], { keeper: k });
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /setDepositCap\(1000000000000\) on .* simulated ok/);
+    assert.match(r.out, /dry run: nothing sent/);
+    r = await runTool(['--index', 'qeth15', '--manager', FROM, '--guardian', GUARD, '--rpc', s.url], { keeper: k });
+    assert.equal(r.code, 2, r.out);
+    assert.match(r.out, /REFUSED: deploy: the artifact's constructor takes the guardian/);
+    r = await runTool(['--index', 'qeth15', '--manager', FROM, '--guardian', GUARD, ...live(s.url)], { keeper: k });
+    assert.equal(r.code, 2, r.out);
+    assert.match(r.out, /REFUSED: deploy: the artifact's constructor takes the guardian/);
+    assert.deepEqual(s.sent, []);
+    assert.equal(s.calls.includes('eth_sendRawTransaction') || s.calls.includes('eth_signTransaction'), false);
+  } finally {
+    s.srv.close();
+  }
+  s = await server(); // the reference answers with the code before 2026-12-08
+  try {
+    Object.assign(s.st[REF], { keeper: FROM, owner: FROM });
+    const r = await runTool(['--index', 'qbtc2x', '--action', 'open-deposits', '--cap', '1000000000000', '--rpc', s.url], { keeper: k });
+    assert.equal(r.code, 2, r.out);
+    assert.match(r.out, /does not run the artifact's code/);
+    assert.deepEqual(s.sent, []);
+  } finally {
+    s.srv.close();
+  }
 });
 
 test('a live deployment from a signer other than the manager is refused (setGuardian is the owner\'s); set-guardian refuses a registry address that is another vault or other code', async () => {

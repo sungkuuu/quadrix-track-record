@@ -16,8 +16,9 @@ import http from 'node:http';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { decodeFunctionData, encodeFunctionResult, getAddress, keccak256, toHex, zeroAddress, parseAbi, parseTransaction, serializeTransaction } from 'viem';
-import { ARTIFACT, expectedRuntime, MOCK_USD, NAMES, REFERENCE_INDEX } from '../deploy-mark-vault.mjs';
-import { keeperSandbox } from './deploy-mark-vault-sandbox.mjs';
+import { MOCK_USD, NAMES, REFERENCE_INDEX } from '../deploy-mark-vault.mjs';
+// the artifact the sandbox runs (the one before 2026-12-08: see deploy-mark-vault-sandbox.mjs)
+import { keeperSandbox, FLOW_ARTIFACT as ARTIFACT, flowExpectedRuntime as expectedRuntime } from './deploy-mark-vault-sandbox.mjs';
 
 // this file's own copy of keeper/ with a fixed registry (see deploy-mark-vault-sandbox.mjs): the tool runs there and writes its dryrun/ there
 const KEEPER_DIR = keeperSandbox();

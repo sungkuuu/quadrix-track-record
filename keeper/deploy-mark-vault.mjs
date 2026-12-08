@@ -57,6 +57,10 @@
  * address into the registry or marking its transaction "abandoned" in the log.
  * Re-running the same command never deploys a second vault.
  *
+ * An artifact whose constructor takes the guardian (the code of the vaults
+ * deployed 2026-12-08) is refused for a deployment: the path above was written
+ * for the constructor without it. Owner actions are not affected.
+ *
  * The registry line is checked before every owner action (set-guardian,
  * open-deposits, pause): the address must run the artifact's code, answer
  * symbol() = this index's ticker, and — on a live run — have the signer as
@@ -111,6 +115,13 @@ export const DISPLAY_ONLY = new Set(['qvol']);
 const ACTIONS = ['deploy', 'set-guardian', 'open-deposits', 'pause'];
 /** The artifact's contract has a guardian (the redeployed code): a deployment must appoint one. */
 export const HAS_GUARDIAN = ARTIFACT.abi.some((f) => f.type === 'function' && f.name === 'setGuardian');
+/**
+ * The artifact's constructor takes the guardian (guardian_: the code of the vaults deployed 2026-12-08). The
+ * deployment path below was written for the constructor without it — guardian read back as 0, then set by a
+ * second transaction — so it refuses such an artifact before anything is sent. Owner actions on a deployed
+ * vault (set-guardian, open-deposits, pause) do not depend on the constructor.
+ */
+export const CTOR_GUARDIAN = (ARTIFACT.abi.find((f) => f.type === 'constructor')?.inputs ?? []).some((i) => i.name === 'guardian_');
 const TIMELOCK_ABI = parseAbi([
   'function hasRole(bytes32 role, address account) view returns (bool)',
   'function PROPOSER_ROLE() view returns (bytes32)',
@@ -399,6 +410,7 @@ export async function main(argv = process.argv.slice(2), env = process.env, log 
   const settled = await settleOpen(txLog);
 
   if (o.action === 'deploy') {
+    if (CTOR_GUARDIAN) throw new Refused(`deploy: the artifact's constructor takes the guardian (guardian_); this tool's deployment path reads the guardian back as 0 and then sends setGuardian, so it is not written for this constructor — nothing sent (owner actions on a deployed vault are not affected)`);
     if (entry.address) throw new Refused(`${o.index} already names a vault (${entry.address}) — a replacement is its own decision; mark the old one superseded by hand first`);
     // A deployment the log shows signed with no outcome, found mined above: the run goes on from its
     // receipt (read-back, setGuardian, registry) and deploys nothing again.
