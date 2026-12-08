@@ -44,3 +44,6 @@
 {"date":"2026-12-05","seq":50,"step":1,"of":1,"nav":428308,"indexLevel":42830784,"tx":"0x5e5a17845e56f34bda3f5bce0ade8611ca2072ffff94219f478d1d4eb32f217c","block":43112857}
 {"date":"2026-12-06","seq":51,"step":1,"of":1,"nav":389774,"indexLevel":38977369,"tx":"0x2a7589ac15ccc4e937f6ca177a0bf6f2f48a5124b2b40ecceabf2af5a9c4c5ef","block":43198404}
 {"date":"2026-12-08","seq":53,"step":1,"of":1,"nav":439582,"indexLevel":43958157,"tx":"0x3737735f9dd0e81fc5b3545c54272e762f47b5052035c9a3caebf0dc7183c860","block":43369067}
+{"date":"2026-12-08","seq":53,"step":1,"of":3,"nav":750000,"indexLevel":43958157,"tx":"0x4fdda462df4670d0fa50d28aa1f6f56f85d90dd4019a4972f036ace5e0f0d28d","block":43370244}
+{"date":"2026-12-08","seq":53,"step":2,"of":3,"nav":562500,"indexLevel":43958157,"tx":"0x8303133bbe2b5a4e2220b4041dce164cc5057ca7732452161a947ccfbabbff83","block":43370246}
+{"date":"2026-12-08","seq":53,"step":3,"of":3,"nav":439582,"indexLevel":43958157,"tx":"0xe6cf1df9087cec1de606ba7820092d48891a47abe7d83e6d72b853e53bd7ffb4","block":43370248}
