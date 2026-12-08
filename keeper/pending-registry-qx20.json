@@ -1,7 +1,7 @@
 {
   "index": "qx20",
-  "date": "2026-12-01",
-  "vault": "0xF532A8EF63216C6DB40dB0d620535f69364b698b",
+  "date": "2026-12-08",
+  "vault": "0x2B5A56986c23E09b01353b348e0AED06Bb07E173",
   "chainId": 91342,
   "adds": [
     {
@@ -17,7 +17,7 @@
     }
   ],
   "decisionSha256": null,
-  "decisionFile": "trackrecord/decisions/2026-12-01-qx20-reconstitution.md (to be written, then anchored with scripts/anchor-decision.mjs; its sha256 replaces this null)",
+  "decisionFile": "trackrecord/decisions/2026-12-08-qx20-reconstitution.md (to be written, then anchored with scripts/anchor-decision.mjs; its sha256 replaces this null)",
   "calls": [
     "announceRegistryChange(adds=[<new mock address>], removes=[0x643F0b8b6D3F1543D622ab265d23d2647f0CC02A], decisionSha256=<sha256 of the anchored decision>)  — owner, day 0; a vault built from the hardened source (priced-adds) also takes addRefPrices, each add's first reference, and adds and removes in ascending address order — keeper/basket-plan.mjs writes the tuple for the vault's shape",
     "executeRegistryChange(same adds, removes, decisionSha256)  — anyone, day 7 or later",
