@@ -1,7 +1,8 @@
 # Testnet vaults — second redeployment to new addresses, 2026-12-08
 
-**Decided:** 2026-12-08. **Effective on chain:** 2026-12-08 06:50 UTC, the block of the last
-deployment below (43,367,522). **Applies to:** the ten testnet vaults listed under "Old and new
+**Decided:** 2026-12-08. **Written:** 2026-12-09 — the ledger's `effectiveFrom` is the date in the
+file name. **Effective on chain:** 2026-12-08 06:50 UTC, the block of the last deployment below
+(43,367,522). **Applies to:** the ten testnet vaults listed under "Old and new
 addresses", on GIWA Sepolia (chainId 91342). No index rule, weight, threshold or schedule changes;
 the baskets get one new contract value, the day band (below). The paper series and their anchors
 continue unchanged.
