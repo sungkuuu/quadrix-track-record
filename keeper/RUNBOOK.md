@@ -302,7 +302,15 @@ auction is open:
    "Basket reconstitution — tools" below.
 4. **Daily loss budget.** Fills below reference draw on `dailyLossBudgetBps`;
    when it trips (`DailyBudgetExceeded`) the auction waits for the next UTC
-   day. That is the policy working; do not loosen it mid-rebalance.
+   day. That is the policy working; do not loosen it mid-rebalance. On a
+   day-band vault our own fair fills draw on it too, since `lossAtRef` is
+   measured at yesterday's start prices: the vault refuses a fill past the
+   budget with a revert, and the auctions stage stops at that step with
+   `DailyBudgetExceeded` (nothing is sent; the auction stays open until its
+   duration ends or a re-run cancels it). Before an auction day, estimate the
+   session's loss at yesterday's start prices (each planned trade's sell
+   amount at the sell leg's start price less its buy amount at the buy leg's)
+   against `dailyLossBudgetBps`.
 5. **Log every override** in the table below, as for the NAV keeper.
 
 The paper record does not wait for any of this: the level moves on day 0,
@@ -315,7 +323,7 @@ the vault follows over the week, and the gap is a stated tracking difference.
 | whitelist a separate bidder | `keeper/set-bidder.mjs` (`basket-recon-setup`, task `set-bidder`) | owner (`KEEPER_PK`); bidder = `BIDDER_PK`'s address |
 | deploy the entering mocks | `keeper/deploy-mocks.mjs` (`basket-recon-setup`, task `deploy-mocks`) | `KEEPER_PK`; inventory to the bidder |
 | plan | `keeper/basket-plan.mjs` (`basket-reconstitution`, stage `plan`) | reads only |
-| decision draft | `node keeper/gen-recon-decision.mjs --index <x> --date <d>` (local) | — |
+| decision draft | `node keeper/gen-recon-decision.mjs --index <x> --date <d>` (local; add `--day-band` when the vault has a day band — `refDayBandBps` on chain — so the fill sentences say `lossAtRef` is measured at yesterday's start prices) | — |
 | announce … verify | `keeper/basket-recon.mjs` (`basket-reconstitution`, stages) | owner/keeper; fills by the bidder |
 | announce when the owner is a timelock | `keeper/basket-recon.mjs --stage announce --timelock-out <file>` (local dry run), then the timelock ("When the owner is a timelock" below) | the proposer schedules; anyone executes |
 

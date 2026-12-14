@@ -24,8 +24,14 @@
  * timelock and lands N hours later at the earliest; the sentences about the
  * day of the announcement and the execution date say so.
  *
+ * When the vault has a day band (--day-band: its code dispatches
+ * refDayBandBps and setRefPrices, the keeper's dayBandShape), fill() books
+ * lossAtRef at yesterday's start prices rather than at the current
+ * reference; the sentences about our own fills and about open bidding say
+ * so. Without the flag the text is the one for a vault without a day band.
+ *
  * Usage:
- *   node keeper/gen-recon-decision.mjs --index qrev [--date YYYY-MM-DD | --plan p] [--recon-date YYYY-MM-DD] [--owner-delay-hours N] [--out p] [--force]
+ *   node keeper/gen-recon-decision.mjs --index qrev [--date YYYY-MM-DD | --plan p] [--recon-date YYYY-MM-DD] [--owner-delay-hours N] [--day-band] [--out p] [--force]
  *
  * Default output: trackrecord/decisions/{plan date}-{index}-basket-reconstitution.md
  * (the path the plan names).
@@ -42,7 +48,7 @@ const flag = (n) => argv.includes(n);
 const opt = (n, d) => { const i = argv.indexOf(n); return i >= 0 && argv[i + 1] != null ? argv[i + 1] : d; };
 const INDEX = opt('--index', null);
 if (!INDEXES.includes(INDEX)) {
-  console.error(`usage: node keeper/gen-recon-decision.mjs --index ${INDEXES.join('|')} [--date YYYY-MM-DD | --plan p] [--recon-date YYYY-MM-DD] [--owner-delay-hours N] [--out p] [--force]`);
+  console.error(`usage: node keeper/gen-recon-decision.mjs --index ${INDEXES.join('|')} [--date YYYY-MM-DD | --plan p] [--recon-date YYYY-MM-DD] [--owner-delay-hours N] [--day-band] [--out p] [--force]`);
   process.exit(2);
 }
 // The owner's timelock delay in hours (null: the owner is a key and announces directly).
@@ -51,6 +57,8 @@ if (OWNER_DELAY_H != null && !(Number.isInteger(OWNER_DELAY_H) && OWNER_DELAY_H 
   console.error('--owner-delay-hours must be a positive whole number of hours (the timelock\'s getMinDelay / 3600)');
   process.exit(2);
 }
+// The vault has a day band: lossAtRef is measured at yesterday's start prices.
+const DAY_BAND = flag('--day-band');
 const planFile = opt('--plan', null) ?? (opt('--date', null) ? planPath(INDEX, opt('--date')) : latestPlan(INDEX));
 if (!planFile || !fs.existsSync(planFile)) {
   console.error(`no plan file for ${INDEX}${opt('--date', null) ? ` on ${opt('--date')}` : ''} — run keeper/basket-plan.mjs first`);
@@ -218,10 +226,19 @@ lines.push(`- Every weight change goes through the vault's bounded dutch auction
 // only our own fills and the open case is stated beside it. The curve's ends
 // are the contract's, read from the plan's vault state, never typed here.
 // Wording of this sentence and of the share-value sentence below: decided 2026-10-19.
-const biddingOpenNote = plan.vaultState.biddingOpen === true
+// Day-band vault: the event's lossAtRef is measured at yesterday's start
+// prices (the daily budget's measure), not at the current reference; the
+// two sentences say so, with the floor and the budget read from the plan's
+// vault state. Wording: the anchored 2026-12-14 qX20 decision.
+const biddingOpenNote = plan.vaultState.biddingOpen === true && DAY_BAND
+  ? ` Bidding on this vault is open: any address may fill these auctions anywhere on the contract's curve (+${Number(plan.vaultState.premiumBps) / 100}% to −${Number(plan.vaultState.maxFillLossBps) / 100}% of the reference), so a fill by another bidder can raise or lower share value at reference prices. The contract bounds this from below twice: no fill is priced more than ${Number(plan.vaultState.maxFillLossBps)} bp under the current reference (the per-fill floor, the end of the curve), and the losses booked in one UTC day, measured at yesterday's start prices, cannot exceed ${Number(plan.vaultState.dailyLossBudgetBps)} bp of the vault's value at those prices (the daily budget). Each such fill is recorded with its bidder and factor.`
+  : plan.vaultState.biddingOpen === true
   ? ` Bidding on this vault is open: any address may fill these auctions anywhere on the contract's curve (+${Number(plan.vaultState.premiumBps) / 100}% to −${Number(plan.vaultState.maxFillLossBps) / 100}% of the reference), so a fill by another bidder can raise or lower share value at reference prices — below the reference by at most the per-fill floor and the daily budget; each such fill is recorded with its bidder and factor.`
   : '';
-lines.push(`- Fills by our own bidder are taken at the curve's fair point (\`fill\` policy \`${plan.policy.fill}\`: factor 10,000 to 10,010 bp, \`lossAtRef\` 0), so our own fills leave share value at reference prices unchanged and give no gift either way.${plan.removes.length ? ' The one exception is a remainder under $1 of a leaving asset, filled at the start of the curve (at most 2% above reference) so that the removal can be finalized at once.' : ''}${bidder ? ` Bidder: \`${bidder}\`.` : ''}${biddingOpenNote}`);
+const ourFillsSentence = DAY_BAND
+  ? `Fills by our own bidder are taken at the curve's fair point (\`fill\` policy \`${plan.policy.fill}\`: factor 10,000 to 10,010 bp of the current reference), so our own fills leave share value at current reference prices unchanged and give no gift either way. The loss a fill books against the daily budget (\`lossAtRef\` in the \`AuctionFilled\` event) is measured at yesterday's start price, not at the current reference, so a fair fill books a loss when the pair has moved against the vault since then.`
+  : `Fills by our own bidder are taken at the curve's fair point (\`fill\` policy \`${plan.policy.fill}\`: factor 10,000 to 10,010 bp, \`lossAtRef\` 0), so our own fills leave share value at reference prices unchanged and give no gift either way.`;
+lines.push(`- ${ourFillsSentence}${plan.removes.length ? ' The one exception is a remainder under $1 of a leaving asset, filled at the start of the curve (at most 2% above reference) so that the removal can be finalized at once.' : ''}${bidder ? ` Bidder: \`${bidder}\`.` : ''}${biddingOpenNote}`);
 lines.push(`- During a session a reference price is re-posted only at the value already on chain (to refresh the v3.1 staleness clock, \`maxRefAge\` ${Number(plan.vaultState.maxRefAge)} s); a session never moves a reference, and it refuses to start while any reference is more than ${pct(plan.policy.refDriftTolBps / 10_000)} away from the day's market price or is no longer the reference the plan sized its auctions with.`);
 lines.push(`- Roles as deployed: owner \`${owner}\`, keeper \`${keeper}\`${rolesCollapsed ? ' — the same key, which is also whitelisted to create and to bid. This is the testnet shape and not the mainnet one; the contract cannot bound a keeper that both marks and fills, so every safety of this reconstitution rests on the script guards stated here.' : '.'} ${fs.existsSync(path.join(ROOT, 'keeper', 'bidder-log.jsonl')) ? 'Fills are signed by a whitelisted bidder; `setBidder` emits no event, so each whitelisting transaction is listed in `keeper/bidder-log.jsonl`.' : `Fills are signed by ${rolesCollapsed ? 'that same key' : 'the keeper key'} (\`isBidder\` is true for it on this vault); no separate bidder key is used in this session.`}`);
 lines.push('');

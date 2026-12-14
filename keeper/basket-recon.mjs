@@ -1351,7 +1351,17 @@ async function fillRecordFromLog(ctx, v, e, { seq, round, sell, buy, sellAddress
     factorBps: curveFactorAt(v, elapsed, duration), elapsed, policy: external ? 'external' : 'adopted', bidder, external,
     openTx, fillTx: e.transactionHash, logIndex: e.logIndex, at: iso(blk.timestamp), adopted: true, ...extra,
   };
-  if (await isDayBandVault(ctx)) await addCurrentRefLoss(ctx, rec, sellAddress, buyAddress, e.blockNumber);
+  // A failed read records null (unknown) instead of throwing: the fill is
+  // still recorded, fillHalt then stops on "unknown", and the caller cancels
+  // an auction that is still open before that stop (as runTrade does).
+  if (await isDayBandVault(ctx)) {
+    try {
+      await addCurrentRefLoss(ctx, rec, sellAddress, buyAddress, e.blockNumber);
+    } catch (err) {
+      rec.lossAtCurrentRef = null;
+      ctx.log(`  references at block ${e.blockNumber} not read (${fmtErr(err)}) — the loss at the current references of fill ${e.transactionHash} is unknown`);
+    }
+  }
   return rec;
 }
 

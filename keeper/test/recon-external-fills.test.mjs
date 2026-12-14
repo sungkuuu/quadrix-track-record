@@ -612,3 +612,60 @@ test('day band: a re-run adopts another bidder\'s fair fill with lossAtRef > 0 a
   assert.equal(lossAtCurrentRef(100n, 499n, 10n, 2n), 2n);
   assert.equal(lossAtCurrentRef(100n, 500n, 10n, 2n), 0n);
 });
+
+test('day band: the references at an adopted fill\'s block cannot be read — the fill is still recorded (lossAtCurrentRef null), the HALT says "unknown", and during our trade the open auction is cancelled before the stop; a re-run records it and HALTs the same way', async () => {
+  /** ctx.pc with every refPrice read pinned at block `bad()` failing. */
+  const failRefsAt = (ctx, bad) => {
+    const orig = ctx.pc.readContract.bind(ctx.pc);
+    ctx.pc.readContract = async (c) => {
+      if (c.functionName === 'refPrice' && c.blockNumber != null && bad() != null && BigInt(c.blockNumber) === bad()) throw new Error('request timed out');
+      return orig(c);
+    };
+  };
+  // (a) during our trade: another bidder's fair fill whose references cannot be read.
+  {
+    const chain = newChain();
+    anchored(chain);
+    const pend = await priced(chain);
+    const f = planOn(chain, pend, [T1]);
+    const ctx = ctxFor(chain, f);
+    ctx.dayBand = true;
+    let forged = null;
+    let forgedBlock = null;
+    ctx.hook = async (point, info) => {
+      if (point === 'before-fill' && !forged) {
+        forged = forgeFill(chain, { id: info.auctionId, bidder: EXT, take: 50n * U, pay: (50n * U * REF_AAA) / REF_ASTER });
+        forgedBlock = chain.head.number;
+      }
+    };
+    failRefsAt(ctx, () => forgedBlock);
+    const n0 = chain.sent.length;
+    await assert.rejects(runTrade(ctx, await readVault(ctx.reader, V), T1, 1), /HALT: external fill .* booked a loss at the current references unknown at factor 100\d\d/);
+    assert.ok(!calls(chain, n0).includes('fill@ours'), 'our fill is not sent after the HALT');
+    assert.equal(calls(chain, n0).at(-1), 'cancelAuction', 'the auction is cancelled before the run stops');
+    assert.equal(chain.head.state.auctions[Number(lastId(chain))].open, false);
+    const p = loadPlan(f);
+    assert.deepEqual(p.fills.map((x) => [x.fillTx, x.external, x.lossAtCurrentRef]), [[forged, true, null]], 'recorded before the HALT, its loss at the current references unknown');
+    assert.ok(p.sent.some((s) => /cancel auction \d+ before the HALT/.test(s.what)));
+    assert.ok(ctx.lines.some((l) => new RegExp(`references at block ${forgedBlock} not read .* is unknown`).test(l)), 'the failed read is logged');
+  }
+  // (b) a re-run (reconcile) finds the same kind of fill: recorded, then HALT "unknown".
+  {
+    const chain = newChain();
+    anchored(chain);
+    const pend = await priced(chain);
+    const f = planOn(chain, pend, [T1]);
+    chain.send(OWNER, { address: V, functionName: 'setRefPrice', args: [AAA, REF_AAA] });
+    chain.send(OWNER, { address: V, functionName: 'setRefPrice', args: [ASTER, REF_ASTER] });
+    chain.send(OWNER, { address: V, functionName: 'openAuction', args: [AAA, ASTER, 100n * U, 1800n] });
+    chain.timeOffset = 1199n;
+    fillBy(chain, EXT, lastId(chain), 100n * U); // factor 10,000
+    const fillBlock = chain.head.number;
+    const ctx = ctxFor(chain, f);
+    ctx.dayBand = true;
+    failRefsAt(ctx, () => fillBlock);
+    await assert.rejects(reconcileSession(ctx, await readVault(ctx.reader, V), { halt: true }), /HALT: external fill .* booked a loss at the current references unknown at factor 10000/);
+    const fills = loadPlan(f).fills;
+    assert.deepEqual(fills.map((x) => [x.external, x.lossAtCurrentRef]), [[true, null]], 'recorded before the HALT');
+  }
+});
