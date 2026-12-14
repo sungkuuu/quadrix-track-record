@@ -62,7 +62,12 @@
  * checked by day7 before execute); until that post the add's reference has
  * never been refreshed, and the auctions stage refuses to start.
  * Fills are taken at the curve's fair point by default (--fill fair: factor
- * 10,000 ≤ f ≤ 10,010, so lossAtRef is 0 and share value is unchanged);
+ * 10,000 ≤ f ≤ 10,010, so the fill loses nothing at the current references
+ * and share value at them is unchanged — on a vault without a day band that
+ * is the event's lossAtRef 0; on a day-band vault lossAtRef is measured at
+ * yesterday's start prices for the daily budget, can be > 0 for a fair fill,
+ * and is logged with the budget left, while the stop rule uses the loss at
+ * the current references, recomputed from the event — fillHalt);
  * --fill open takes the +2% start (a gift to holders); --fill natural fills
  * at whatever point the script reaches, bounded only by the contract. The
  * fair window is duration/30 seconds wide (30 s at 900 s); a missed window
@@ -75,7 +80,8 @@
  * not after every other auction: the balance is re-read, zero → finalize at
  * once; not zero → re-drain from the live balance at once (a remnant under
  * the plan's $1 trade minimum is filled at the curve's open without waiting
- * — the bidder pays at most 2% over reference on less than $1, lossAtRef 0;
+ * — the bidder pays at most 2% over reference on less than $1, no loss at
+ * the current references;
  * $1 or more follows the fill policy), then check again — at most five
  * re-drains. Still not zero → the asset is written to plan.finalizePending
  * and the run goes on: the auctions stage, finalize and verify report it as
@@ -1334,17 +1340,66 @@ function recordedFillMatcher(plan) {
 
 /** The plan.fills record of an AuctionFilled log read from the chain, with
  *  the factor recomputed from the auction's start and the fill block's time. */
-async function fillRecordFromLog(ctx, v, e, { seq, round, sell, buy, startTime, duration, openTx, ours, extra = {} }) {
+async function fillRecordFromLog(ctx, v, e, { seq, round, sell, buy, sellAddress, buyAddress, startTime, duration, openTx, ours, extra = {} }) {
   const blk = (await retryRead(() => ctx.pc.getBlock({ blockNumber: e.blockNumber }), { what: `block ${e.blockNumber}` })).value;
   const elapsed = Number(blk.timestamp - BigInt(startTime));
   const bidder = getAddress(e.args.bidder);
   const external = !ours.has(bidder);
-  return {
+  const rec = {
     seq, round, auctionId: e.args.id.toString(), sell, buy,
     sellTaken: e.args.sellTaken.toString(), buyPaid: e.args.buyPaid.toString(), lossAtRef: e.args.lossAtRef.toString(),
     factorBps: curveFactorAt(v, elapsed, duration), elapsed, policy: external ? 'external' : 'adopted', bidder, external,
     openTx, fillTx: e.transactionHash, logIndex: e.logIndex, at: iso(blk.timestamp), adopted: true, ...extra,
   };
+  if (await isDayBandVault(ctx)) await addCurrentRefLoss(ctx, rec, sellAddress, buyAddress, e.blockNumber);
+  return rec;
+}
+
+/**
+ * A fill's loss at the CURRENT references: sellTaken × refPrice(sell) −
+ * buyPaid × refPrice(buy), floored at 0 (the unit of the event's lossAtRef).
+ * On a vault without a day band this is the event's lossAtRef. On a day-band
+ * vault the event's lossAtRef is measured at the loss anchors (yesterday's
+ * start prices) and is what the daily budget is charged: a fill at or above
+ * fair at the current references books a lossAtRef > 0 there whenever the
+ * sell leg's reference fell against the buy leg's since the anchors. Whether
+ * OUR fill was fair is this value. Pure; exported for tests.
+ */
+export function lossAtCurrentRef(sellTaken, buyPaid, pSell, pBuy) {
+  const out = big(sellTaken) * big(pSell);
+  const inn = big(buyPaid) * big(pBuy);
+  return inn >= out ? 0n : out - inn;
+}
+
+/** Day-band vault: the references both legs held at the fill's block, and
+ *  the fill's loss at them, written into `rec` (refSell, refBuy,
+ *  lossAtCurrentRef). Only the keeper posts a reference, and it re-posts the
+ *  same values around a fill, so these are the references the fill was
+ *  priced at. */
+async function addCurrentRefLoss(ctx, rec, sellAddress, buyAddress, blockNumber) {
+  const [pSell, pBuy] = await Promise.all([
+    readNow(ctx, `${rec.sell} reference at block ${blockNumber}`, { address: ctx.plan.vault, abi: VAULT_ABI, functionName: 'refPrice', args: [getAddress(sellAddress)] }, blockNumber),
+    readNow(ctx, `${rec.buy} reference at block ${blockNumber}`, { address: ctx.plan.vault, abi: VAULT_ABI, functionName: 'refPrice', args: [getAddress(buyAddress)] }, blockNumber),
+  ]);
+  rec.refSell = pSell.toString();
+  rec.refBuy = pBuy.toString();
+  rec.lossAtCurrentRef = lossAtCurrentRef(rec.sellTaken, rec.buyPaid, pSell, pBuy).toString();
+}
+
+/** Day-band vault: what the day's fills have booked against the daily loss
+ *  budget (at the loss anchors) and what is left, as a log line. Never
+ *  throws: it runs after a fill is recorded, and the contract itself refuses
+ *  a fill past the budget. */
+async function logLossBudget(ctx, blockNumber) {
+  try {
+    const [lossToday, budgetValue, bps] = await Promise.all(['lossToday', 'budgetValue', 'dailyLossBudgetBps'].map((fn) =>
+      readNow(ctx, fn, { address: ctx.plan.vault, abi: BUDGET_ABI, functionName: fn }, blockNumber)));
+    const cap = (budgetValue * bps) / 10_000n;
+    const used = budgetValue === 0n ? 'n/a' : `${(Number((lossToday * 1_000_000n) / budgetValue) / 100).toFixed(2)} bp`;
+    ctx.log(`  daily loss budget (at the loss anchors): booked ${lossToday} of ${cap} (${used} of ${bps} bp of the day's value ${budgetValue}), left ${cap > lossToday ? cap - lossToday : 0n}`);
+  } catch (e) {
+    ctx.log(`  daily loss budget: not read at block ${blockNumber} (${fmtErr(e)}) — not a stop; the contract refuses a fill past the budget`);
+  }
 }
 
 /**
@@ -1354,11 +1409,20 @@ async function fillRecordFromLog(ctx, v, e, { seq, round, sell, buy, startTime, 
  *   above fair — values the contract cannot produce. A below-fair fill on
  *   the curve is the contract working as designed (bounded per fill by the
  *   floor and per day by dailyLossBudgetBps).
- *   Ours: the fill policy, as for a fill made now — lossAtRef 0 unless
- *   --fill natural; a planned fill inside the fair window under --fill fair.
+ *   Ours: the fill policy, as for a fill made now — no loss at the current
+ *   references unless --fill natural; a planned fill inside the fair window
+ *   under --fill fair.
+ * "Loss at the current references" is the event's lossAtRef on a vault
+ * without a day band. With `dayBand` it is rec.lossAtCurrentRef (the event's
+ * sellTaken and buyPaid at the references of the fill's block): the event's
+ * lossAtRef is then measured at yesterday's start prices, can be > 0 for a
+ * fair fill, and is the daily budget's business (the contract refuses past
+ * it), not a reason to stop.
  */
-export function fillHalt(rec, { v, o, planned, duration = null }) {
+export function fillHalt(rec, { v, o, planned, duration = null, dayBand = false }) {
   const f = rec.factorBps;
+  const atRef = dayBand ? rec.lossAtCurrentRef : rec.lossAtRef;
+  const atRefName = dayBand ? 'a loss at the current references' : 'lossAtRef';
   if (rec.external) {
     const lo = 10_000 - Number(v.maxFillLossBps);
     const hi = 10_000 + Number(v.premiumBps);
@@ -1366,11 +1430,11 @@ export function fillHalt(rec, { v, o, planned, duration = null }) {
     // The curve's integer step lets a few seconds past the end still compute
     // to the floor; the contract reverts AuctionExpired there.
     if (rec.elapsed < 0 || (duration != null && rec.elapsed > Number(duration))) return `HALT: external fill ${rec.fillTx} by ${rec.bidder} (auction ${rec.auctionId}) at ${rec.elapsed} s of a ${duration} s auction, off the contract's curve — the contract could not have taken it; check the auction and this fill by hand before re-running`;
-    if (f >= 10_000 && big(rec.lossAtRef) !== 0n) return `HALT: external fill ${rec.fillTx} by ${rec.bidder} (auction ${rec.auctionId}) booked lossAtRef ${rec.lossAtRef} at factor ${f} — at or above fair the contract books no loss`;
+    if (f >= 10_000 && (atRef == null || big(atRef) !== 0n)) return `HALT: external fill ${rec.fillTx} by ${rec.bidder} (auction ${rec.auctionId}) booked ${atRefName} ${atRef ?? 'unknown'} at factor ${f} — at or above fair the contract books no loss${dayBand ? ' at the current references' : ''}`;
     return null;
   }
   if (o.fill === 'natural') return null;
-  if (big(rec.lossAtRef) !== 0n) return `HALT: adopted fill ${rec.fillTx} booked lossAtRef ${rec.lossAtRef} under the ${o.fill} policy`;
+  if (atRef == null || big(atRef) !== 0n) return `HALT: adopted fill ${rec.fillTx} booked ${atRefName} ${atRef ?? 'unknown'} under the ${o.fill} policy`;
   if (planned && o.fill === 'fair' && (f < 10_000 || f > 10_000 + o.fairWindowBps)) return `HALT: adopted fill ${rec.fillTx} landed at factor ${f}, outside [10000, ${10_000 + o.fairWindowBps}]`;
   return null;
 }
@@ -1423,14 +1487,14 @@ async function adoptAuctionFills(ctx, v, { t, round, id, startTime, opened, toBl
   for (const e of logs) {
     if (isRecorded(e)) continue;
     const rec = await fillRecordFromLog(ctx, v, e, {
-      seq: t.seq, round, sell: t.sell, buy: t.buy, startTime, duration: t.duration, openTx: opened.hash, ours,
+      seq: t.seq, round, sell: t.sell, buy: t.buy, sellAddress: t.sellAddress, buyAddress: t.buyAddress, startTime, duration: t.duration, openTx: opened.hash, ours,
       extra: t.residual ? { residualOf: t.parentSeq ?? null } : {},
     });
     plan.fills.push(rec);
     savePlan(ctx.planFile, plan);
     recs.push(rec);
-    log(`  ${rec.external ? `external bidder ${rec.bidder}` : `bidder ${rec.bidder} (ours, another run)`} filled auction ${id}: took ${rec.sellTaken} ${t.sell}, paid ${rec.buyPaid} ${t.buy}, factor ${rec.factorBps} bp (${rec.elapsed} s in), lossAtRef ${rec.lossAtRef} — recorded`);
-    const h = fillHalt(rec, { v, o: ctx.o, planned: round === 1 && typeof t.seq === 'number', duration: t.duration });
+    log(`  ${rec.external ? `external bidder ${rec.bidder}` : `bidder ${rec.bidder} (ours, another run)`} filled auction ${id}: took ${rec.sellTaken} ${t.sell}, paid ${rec.buyPaid} ${t.buy}, factor ${rec.factorBps} bp (${rec.elapsed} s in), lossAtRef ${rec.lossAtRef}${rec.lossAtCurrentRef != null ? ` (at the loss anchors; at the current references ${rec.lossAtCurrentRef})` : ''} — recorded`);
+    const h = fillHalt(rec, { v, o: ctx.o, planned: round === 1 && typeof t.seq === 'number', duration: t.duration, dayBand: await isDayBandVault(ctx) });
     if (h) halts.push(h);
   }
   return { recs, halts };
@@ -1646,8 +1710,27 @@ export async function runTrade(ctx, v, t, round, attemptNo = 1) {
     plan.fills.push(rec);
     savePlan(ctx.planFile, plan);
     log(`  filled auction ${id}: took ${ev.sellTaken} ${t.sell}, paid ${ev.buyPaid} ${t.buy}, factor ${factor ?? 'unknown'} bp (${elapsed ?? '?'} s in), lossAtRef ${ev.lossAtRef}`);
+    // Day-band vault: the event's lossAtRef is measured at yesterday's start
+    // prices (the daily budget's measure) and can be > 0 for a fill at fair;
+    // whether OUR fill was fair is its loss at the references of its block.
+    // Read after the record is saved; a failed read records null and stops.
+    const dayBand = await isDayBandVault(ctx);
+    if (dayBand) {
+      try {
+        await addCurrentRefLoss(ctx, rec, sell, buy, filled.receipt.blockNumber);
+      } catch (e) {
+        rec.lossAtCurrentRef = null;
+        log(`  references at block ${filled.receipt.blockNumber} not read (${fmtErr(e)})`);
+      }
+      savePlan(ctx.planFile, plan);
+      log(`  at the current references (${t.sell} ${rec.refSell ?? '?'}, ${t.buy} ${rec.refBuy ?? '?'}): loss ${rec.lossAtCurrentRef ?? 'unknown'}; lossAtRef ${ev.lossAtRef} is at the loss anchors and is charged to the daily budget`);
+      await logLossBudget(ctx, filled.receipt.blockNumber);
+    }
     if (policy !== 'natural') {
-      if (ev.lossAtRef !== 0n) throw new Error(`HALT: fill ${filled.hash} booked lossAtRef ${ev.lossAtRef} under the ${policy} policy`);
+      if (dayBand) {
+        if (rec.lossAtCurrentRef == null) throw new Error(`HALT: fill ${filled.hash} is recorded, but the references at block ${filled.receipt.blockNumber} could not be read, so its loss at the current references is unknown — check it by hand (sellTaken × refPrice(sell) ≤ buyPaid × refPrice(buy)) before re-running`);
+        if (big(rec.lossAtCurrentRef) !== 0n) throw new Error(`HALT: fill ${filled.hash} booked a loss at the current references of ${rec.lossAtCurrentRef} under the ${policy} policy`);
+      } else if (ev.lossAtRef !== 0n) throw new Error(`HALT: fill ${filled.hash} booked lossAtRef ${ev.lossAtRef} under the ${policy} policy`);
       if (policy === 'fair' && factor == null) throw new Error(`HALT: fill ${filled.hash} is recorded, but the time of block ${filled.receipt.blockNumber} could not be read, so its factor is unknown — check the block's time against auction ${id}'s fair window by hand before re-running`);
       if (policy === 'fair' && (factor < 10_000 || factor > 10_000 + o.fairWindowBps)) throw new Error(`HALT: fill ${filled.hash} landed at factor ${factor}, outside [10000, ${10_000 + o.fairWindowBps}]`);
     }
@@ -1962,12 +2045,12 @@ export async function reconcileSession(ctx, v, { cancelOrphans = false, halt = f
     const seq = known ? known.seq : t ? t.seq : `adopted-${id}`;
     const round = known ? known.round : t ? 1 : null;
     if (!known) seqOfAuction.set(id.toString(), { seq, round });
-    const rec = await fillRecordFromLog(ctx, v, e, { seq, round, sell: symOf(plan, sellA), buy: symOf(plan, buyA), startTime, duration, openTx: openEv?.transactionHash ?? null, ours });
+    const rec = await fillRecordFromLog(ctx, v, e, { seq, round, sell: symOf(plan, sellA), buy: symOf(plan, buyA), sellAddress: sellA, buyAddress: buyA, startTime, duration, openTx: openEv?.transactionHash ?? null, ours });
     if (t) adoptedSeqs.add(t.seq);
     log(`  ${write ? 'recorded' : 'would record'} a fill ${rec.external ? `by an external bidder ${rec.bidder}` : 'an earlier run made but did not record'}: ${rec.sell}→${rec.buy} auction ${id}, took ${rec.sellTaken}, paid ${rec.buyPaid}, factor ${rec.factorBps} bp, tx ${e.transactionHash}${known ? ` — auction of #${seq}, another fill of it is recorded` : t ? ` — planned #${t.seq}, not traded again` : ' — not a planned trade (a residual or a re-drain)'}`);
     if (write) { plan.fills.push(rec); savePlan(ctx.planFile, plan); }
     if (halt) {
-      const h = fillHalt(rec, { v, o, planned: round === 1, duration });
+      const h = fillHalt(rec, { v, o, planned: round === 1, duration, dayBand: await isDayBandVault(ctx) });
       if (h) halts.push(h);
     }
   }
@@ -1995,6 +2078,11 @@ export async function reconcileSession(ctx, v, { cancelOrphans = false, halt = f
 const ANCHOR_ABI = parseAbi([
   'function refAnchor(address) view returns (uint256 price, uint64 day, uint64 from)',
   'function refAnchorPrev(address) view returns (uint256 price, uint64 day, uint64 from)',
+]);
+const BUDGET_ABI = parseAbi([
+  'function lossToday() view returns (uint256)',
+  'function budgetValue() view returns (uint256)',
+  'function dailyLossBudgetBps() view returns (uint256)',
 ]);
 
 /**

@@ -13,7 +13,7 @@ import path from 'node:path';
 import { getAddress, keccak256, toHex } from 'viem';
 import { savePlan, loadPlan, toRefPrice, readVault } from '../basket-plan.mjs';
 import { READ_TIMING } from '../readback.mjs';
-import { runTrade, reconcileSession, fillHalt, ourBidders, curveFactorAt } from '../basket-recon.mjs';
+import { runTrade, reconcileSession, fillHalt, ourBidders, curveFactorAt, lossAtCurrentRef } from '../basket-recon.mjs';
 import { FakeChain } from './fake-chain.mjs';
 
 READ_TIMING.stepMs = 2;
@@ -536,4 +536,79 @@ test('re-run with an orphan: the auction an earlier run left open is cancelled b
     assert.equal(chain.head.state.auctions[Number(id)].open, false);
     assert.deepEqual(loadPlan(f).fills.map((x) => [x.seq, x.round, x.bidder, x.external]), [[1, 1, OWNER, false]], 'recorded before the HALT');
   }
+});
+
+// ================================================ day-band vault: fair fill, loss at the anchors
+// On a day-band vault fill() books lossAtRef at the loss anchors (yesterday's
+// start prices), not at the current references. Here the sell leg (AAA)
+// stood 2% higher at its anchor than now, the buy leg (ASTER) where it is: a
+// fill at the fair point books lossAtRef > 0 although it loses nothing at
+// the current references.
+const anchored = (chain) => { chain.lossAnchors = { [lc(AAA)]: (REF_AAA * 102n) / 100n, [lc(ASTER)]: REF_ASTER }; };
+
+test('day band: our fair fill whose lossAtRef (at the loss anchors) is > 0 but whose loss at the current references is 0 does not HALT; it is recorded with both references and the daily budget is logged — the same event on a vault without a day band still HALTs', async () => {
+  // (a) day-band vault: the session goes on.
+  {
+    const chain = newChain();
+    anchored(chain);
+    const pend = await priced(chain);
+    const f = planOn(chain, pend, [T1]);
+    const ctx = ctxFor(chain, f);
+    ctx.dayBand = true;
+    const rec = await runTrade(ctx, await readVault(ctx.reader, V), T1, 1);
+    assert.ok(BigInt(rec.lossAtRef) > 0n, 'lossAtRef at the anchors is > 0');
+    assert.ok(rec.factorBps >= 10_000 && rec.factorBps <= 10_010, `filled in the fair window (${rec.factorBps})`);
+    assert.deepEqual([rec.refSell, rec.refBuy, rec.lossAtCurrentRef], [REF_AAA.toString(), REF_ASTER.toString(), '0']);
+    const saved = loadPlan(f).fills[0];
+    assert.deepEqual([saved.lossAtCurrentRef, saved.refSell, saved.refBuy], ['0', REF_AAA.toString(), REF_ASTER.toString()], 'saved in plan.fills');
+    assert.ok(ctx.lines.some((l) => /daily loss budget \(at the loss anchors\): booked \d+/.test(l)), 'the budget is logged');
+  }
+  // (b) the same event on a vault without a day band: lossAtRef is the loss at the references there — HALT as before.
+  {
+    const chain = newChain();
+    anchored(chain);
+    const pend = await priced(chain);
+    const f = planOn(chain, pend, [T1]);
+    const ctx = ctxFor(chain, f);
+    ctx.dayBand = false;
+    await assert.rejects(runTrade(ctx, await readVault(ctx.reader, V), T1, 1), /HALT: fill .* booked lossAtRef \d+ under the fair policy/);
+    assert.equal(loadPlan(f).fills[0].lossAtCurrentRef, undefined, 'no day-band fields on such a vault');
+  }
+});
+
+test('day band: a re-run adopts another bidder\'s fair fill with lossAtRef > 0 at the anchors without a HALT, and HALTs on our fill below fair (a loss at the current references); fillHalt stops on a loss at the current references, or an unknown one', async () => {
+  const chain = newChain();
+  anchored(chain);
+  const pend = await priced(chain);
+  const f = planOn(chain, pend, [T1]);
+  chain.send(OWNER, { address: V, functionName: 'setRefPrice', args: [AAA, REF_AAA] });
+  chain.send(OWNER, { address: V, functionName: 'setRefPrice', args: [ASTER, REF_ASTER] });
+  chain.send(OWNER, { address: V, functionName: 'openAuction', args: [AAA, ASTER, 100n * U, 1800n] });
+  chain.timeOffset = 1199n;
+  fillBy(chain, EXT, lastId(chain), 40n * U); // 1,200 s of 1,800: factor 10,000
+  chain.timeOffset = 5n; // one-shot: the next block 6 s after the last
+  fillBy(chain, OWNER, lastId(chain), 60n * U); // ours at 1,206 s: 10200 − ⌊300·1206/1800⌋ = 9,999, below fair
+  const ctx = ctxFor(chain, f);
+  ctx.dayBand = true;
+  // Our fill landed below fair (9,999): a loss at the current references — HALT.
+  await assert.rejects(reconcileSession(ctx, await readVault(ctx.reader, V), { halt: true }), /HALT: adopted fill .* booked a loss at the current references \d+ under the fair policy/);
+  const fills = loadPlan(f).fills;
+  assert.equal(fills.length, 2, 'both recorded before the HALT');
+  const ext = fills.find((x) => x.external);
+  assert.equal(ext.factorBps, 10_000);
+  assert.ok(BigInt(ext.lossAtRef) > 0n, 'the external fair fill booked a loss at the anchors');
+  assert.equal(ext.lossAtCurrentRef, '0', 'and none at the current references: no HALT for it');
+  // Pure rule.
+  const v = { premiumBps: 200n, maxFillLossBps: 100n };
+  const o = { fill: 'fair', fairWindowBps: 10 };
+  const ours = { fillTx: '0xf', bidder: OWNER, auctionId: '0', external: false, factorBps: 10_005, elapsed: 1190, lossAtRef: '7' };
+  assert.equal(fillHalt({ ...ours, lossAtCurrentRef: '0' }, { v, o, planned: true, duration: 1800n, dayBand: true }), null);
+  assert.match(fillHalt({ ...ours, lossAtCurrentRef: '3' }, { v, o, planned: true, duration: 1800n, dayBand: true }), /booked a loss at the current references 3/);
+  assert.match(fillHalt(ours, { v, o, planned: true, duration: 1800n, dayBand: true }), /booked a loss at the current references unknown/);
+  assert.match(fillHalt(ours, { v, o, planned: true, duration: 1800n }), /booked lossAtRef 7/, 'without a day band: unchanged');
+  const theirs = { ...ours, bidder: EXT, external: true };
+  assert.equal(fillHalt({ ...theirs, lossAtCurrentRef: '0' }, { v, o, planned: true, duration: 1800n, dayBand: true }), null);
+  assert.match(fillHalt({ ...theirs, lossAtCurrentRef: '3' }, { v, o, planned: true, duration: 1800n, dayBand: true }), /at or above fair the contract books no loss at the current references/);
+  assert.equal(lossAtCurrentRef(100n, 499n, 10n, 2n), 2n);
+  assert.equal(lossAtCurrentRef(100n, 500n, 10n, 2n), 0n);
 });

@@ -68,6 +68,10 @@ export class FakeChain {
     this.inFlight = {}; // address(lower) → transactions sent but not mined (pending nonce − latest)
     this.sent = [];
     this.timeOffset = 0n;
+    // Day-band vault: { [asset lower]: price } — fills book their loss at
+    // these loss anchors (yesterday's start prices) instead of the current
+    // references, and add it to lossToday. null: the loss is at the references.
+    this.lossAnchors = null;
     this.strictRefAge = false; // opt-in: fill reverts RefPriceStale like v3.1 (off: the older tests' earlier-run fills use references aged by the 7-day delay)
     const state = {
       owner: getAddress(owner), keeper: getAddress(keeper), registry: [], inRemoval: {}, refPrice: {}, refAt: {},
@@ -147,6 +151,8 @@ export class FakeChain {
         case 'maxRefAge': return st.maxRefAge;
         case 'maxFillLossBps': return st.maxFillLossBps;
         case 'dailyLossBudgetBps': return 50n;
+        case 'lossToday': return st.lossToday ?? 0n;
+        case 'budgetValue': return st.budgetValue ?? 0n;
         case 'biddingOpen': return st.biddingOpen;
         case 'isBidder': return !!st.bidders[x];
         case 'auctionCount': return BigInt(st.auctions.length);
@@ -274,7 +280,9 @@ export class FakeChain {
         st.balances[lc(u.sell)][lc(f)] = (st.balances[lc(u.sell)][lc(f)] ?? 0n) + take;
         st.balances[lc(u.buy)][lc(f)] = (st.balances[lc(u.buy)][lc(f)] ?? 0n) - pay;
         st.balances[lc(u.buy)][v] = (st.balances[lc(u.buy)][v] ?? 0n) + pay;
-        const loss = pay * pB >= take * pS ? 0n : take * pS - pay * pB;
+        const aS = this.lossAnchors?.[lc(u.sell)] ?? pS; const aB = this.lossAnchors?.[lc(u.buy)] ?? pB;
+        const loss = pay * aB >= take * aS ? 0n : take * aS - pay * aB;
+        if (this.lossAnchors) st.lossToday = (st.lossToday ?? 0n) + loss;
         return [this.log('AuctionFilled', { id, bidder: f, sellTaken: take, buyPaid: pay, lossAtRef: loss })];
       }
       case 'setBidder': {

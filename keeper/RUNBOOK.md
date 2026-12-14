@@ -360,7 +360,8 @@ Every tool is a dry run unless `live` is ticked and `confirm` is `EXECUTE`.
   vault in between — a one-unit transfer from anyone, or a creation, which
   pays in a pro-rata slice of the leaving asset — the remnant is re-drained at
   once from the live balance (under $1: filled at the curve's open without
-  waiting, at most 2% over reference on less than $1, `lossAtRef` 0), up to
+  waiting, at most 2% over reference on less than $1, no loss at the current
+  references), up to
   five times, then the asset is written to the plan's `finalizePending` and the
   run continues. The auctions stage, `finalize` and `verify` print it as
   **PENDING** and exit 0; the workflow summary shows the PENDING lines.
@@ -562,7 +563,7 @@ mined the chain-side records below pick it up. Then, per stage:
 | first price mined, not in `plan.firstPrices` | the chain reference equals the plan's first price → **recorded** (`adopted: true`, tx from `sent` or `RefPricePosted`), not posted again. |
 | openAuction mined, not filled | the auctions stage **cancels** every auction opened since the plan's block that is still open before it opens anything (a dry run prints it). |
 | same-value re-post mined | nothing to record; the trade is re-read and re-posted from the chain. |
-| fill mined, not in `plan.fills` | **recorded, never traded again**: matched to the planned round-1 trade with the same sell/buy pair (the planner never repeats a pair), so round 1 skips it; two planned trades with that pair → REFUSED (record it in `plan.fills` by hand); no planned pair → recorded as `adopted-<auction id>` (residual rounds and re-drains are computed from live balances). Under `fair`/`open` an adopted fill of our bidder with `lossAtRef` ≠ 0, or a planned one outside the fair window under `fair`, → HALT after it is recorded, as a fill made now would; a fill by another bidder is recorded `external: true` and held to the contract's curve only (next section). A drain whose finalize did not run is finalized by the sweep after round 1. |
+| fill mined, not in `plan.fills` | **recorded, never traded again**: matched to the planned round-1 trade with the same sell/buy pair (the planner never repeats a pair), so round 1 skips it; two planned trades with that pair → REFUSED (record it in `plan.fills` by hand); no planned pair → recorded as `adopted-<auction id>` (residual rounds and re-drains are computed from live balances). Under `fair`/`open` an adopted fill of our bidder with a loss at the current references (`lossAtRef` ≠ 0; on a day-band vault `lossAtCurrentRef` ≠ 0 — see HALT below), or a planned one outside the fair window under `fair`, → HALT after it is recorded, as a fill made now would; a fill by another bidder is recorded `external: true` and held to the contract's curve only (next section). A drain whose finalize did not run is finalized by the sweep after round 1. |
 | cancelAuction mined | nothing to record (the trade reopens from live balances; an orphan is closed). |
 | finalizeRemoval mined, not in `plan.finalize` | **recorded** from `RemovalFinalized` by the auctions, finalize or verify stage, so verify's asset count matches. |
 | setBidder mined, not logged | the chain already says `allowed` → nothing sent. setBidder emits no event, so the line cannot be rebuilt: take the hash from the run's log (printed when sent) and add the line by hand. |
@@ -627,12 +628,22 @@ vault, not as errors:
   any fill or stops on a HALT. A missed window
   reopens only what the auction had left; nothing left → the trade is done
   (a drain then finalizes).
-- **HALT.** Our bidder keeps the fill policy (fair window, `lossAtRef` 0).
+- **HALT.** Our bidder keeps the fill policy (fair window, no loss at the
+  current references). On a vault without a day band that loss is the
+  event's `lossAtRef`. On a day-band vault `lossAtRef` is measured at
+  yesterday's start prices (the loss anchors) and is what the daily budget is
+  charged: a fill at fair books `lossAtRef` > 0 whenever the sell leg's
+  reference fell against the buy leg's since the anchors. There the keeper
+  recomputes the loss from the event's `sellTaken` and `buyPaid` at the
+  references of the fill's block (`refSell`, `refBuy`, `lossAtCurrentRef` in
+  `plan.fills`), stops only when that is not 0 (or could not be read), and
+  logs `lossAtRef` with the daily budget left; the contract refuses a fill
+  past the budget (`DailyBudgetExceeded`).
   Another bidder's fill passes anywhere on the contract's curve,
   10,000 − `maxFillLossBps` to 10,000 + 200 bp, including a fill below fair
   with `lossAtRef` > 0 (bounded per fill by the floor and per day by
   `dailyLossBudgetBps`). A factor off the curve, a fill after the auction's
-  duration, or a loss booked at or above fair is a fill the contract could
+  duration, or a loss at the current references booked at or above fair is a fill the contract could
   not have taken: HALT after it is recorded. If our auction is still open,
   the run cancels it before it stops, so that no one fills it while the run
   is stopped; if that cancel fails, the HALT says so — cancel the auction by
