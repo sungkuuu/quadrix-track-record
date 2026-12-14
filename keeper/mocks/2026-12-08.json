@@ -1,0 +1,26 @@
+{
+  "_doc": "Mock constituents deployed for a basket reconstitution, by keeper/deploy-mocks.mjs: {index: {SYMBOL: {address, decimals, …}}}. One mock per basket and name (the deployed convention). Read by keeper/basket-plan.mjs --mocks.",
+  "date": "2026-12-08",
+  "chainId": 91342,
+  "qx20": {
+    "LTC": {
+      "address": "0x405138C328445c84B17530D87c37De856984A3A6",
+      "decimals": 10,
+      "mockSymbol": "mLTC",
+      "name": "Mock LTC",
+      "faucetAmount": "764119000",
+      "genesisTo": "0x8c23D05Ea268a9c183Ee033Cf07cFEc38d0f7902",
+      "genesisAmount": "966531090127",
+      "deskTo": null,
+      "deskAmount": "0",
+      "priceUsd": 39.69,
+      "weight": 0.003032789621372569,
+      "priceSource": "book keeper/state.json at coingecko (fetched, cached as keeper/cache/cg-markets-top500-2026-12-08.json)",
+      "vault": "0x2B5A56986c23E09b01353b348e0AED06Bb07E173",
+      "txHash": "0x482e97177a873c90c71d4eb37a3b19f70bb6602ecbd5b6f1fc022ef271c6e25a",
+      "block": "43883641",
+      "gasUsed": "598432",
+      "deployer": "0x8c23D05Ea268a9c183Ee033Cf07cFEc38d0f7902"
+    }
+  }
+}
