@@ -3,17 +3,17 @@
   "index": "qx20",
   "ticker": "qX20",
   "date": "2026-12-14",
-  "generatedAt": "2026-12-14T06:14:10.276Z",
+  "generatedAt": "2026-12-14T06:37:40.731Z",
   "chainId": 91342,
   "rpc": "https://sepolia-rpc.giwa.io",
   "vault": "0x2B5A56986c23E09b01353b348e0AED06Bb07E173",
   "vaultAbi": "priced-adds",
   "block": {
-    "number": "43883727",
-    "timestamp": "1797228843"
+    "number": "43885136",
+    "timestamp": "1797230252"
   },
   "keeperRun": {
-    "id": "49225351600",
+    "id": "49228468990",
     "workflow": "basket-reconstitution"
   },
   "sources": {
@@ -33,7 +33,7 @@
     "owner": "0xC387f483A4a38C58c746b476340Be7F52b69090A",
     "keeper": "0x8c23D05Ea268a9c183Ee033Cf07cFEc38d0f7902",
     "assetCount": 20,
-    "totalSupply": "1005577200153511452457085",
+    "totalSupply": "1005578081726647922233819",
     "navPerShare": "630417",
     "pendingRegistryChange": "0x0000000000000000000000000000000000000000000000000000000000000000",
     "pendingRegistryEta": "0",
@@ -52,15 +52,15 @@
       "symbolSource": "rulebook",
       "address": "0xfe90560cf3eE5f85493dca38fB2bF56179F0a4FE",
       "decimals": 13,
-      "balance": "80658986566884",
+      "balance": "80659022341368",
       "refPrice": "4774900000",
       "refPriceUpdatedAt": "1797169154",
       "inRemoval": false,
-      "planRefPrice": "4754200000",
+      "planRefPrice": "4751400000",
       "chainRefAtPlan": "4774900000",
-      "priceA": 47542,
-      "priceB": 47514.67279242906,
-      "disagreementBps": 6
+      "priceA": 47514,
+      "priceB": 47515.44432443139,
+      "disagreementBps": 0
     },
     {
       "i": 1,
@@ -68,15 +68,15 @@
       "symbolSource": "rulebook",
       "address": "0xdBb6c0f79935a8dD3cfAc88B4F8586F563320aC2",
       "decimals": 12,
-      "balance": "71636381214906",
+      "balance": "71636412987616",
       "refPrice": "1473610000",
       "refPriceUpdatedAt": "1797169154",
       "inRemoval": false,
-      "planRefPrice": "1485430000",
+      "planRefPrice": "1484980000",
       "chainRefAtPlan": "1473610000",
-      "priceA": 1485.43,
-      "priceB": 1483.859771405608,
-      "disagreementBps": 11
+      "priceA": 1484.98,
+      "priceB": 1485.4146661247034,
+      "disagreementBps": 3
     },
     {
       "i": 2,
@@ -84,15 +84,15 @@
       "symbolSource": "rulebook",
       "address": "0x1607e70cAC3FAc0B413d0948D2117b12b1F78212",
       "decimals": 11,
-      "balance": "7813075044759",
+      "balance": "7813078510074",
       "refPrice": "4501800000",
       "refPriceUpdatedAt": "1797169154",
       "inRemoval": false,
-      "planRefPrice": "4476200000",
+      "planRefPrice": "4475800000",
       "chainRefAtPlan": "4501800000",
-      "priceA": 447.62,
-      "priceB": 447.53297055898656,
-      "disagreementBps": 2
+      "priceA": 447.58,
+      "priceB": 447.85828009158496,
+      "disagreementBps": 6
     },
     {
       "i": 3,
@@ -100,15 +100,15 @@
       "symbolSource": "rulebook",
       "address": "0x5C0F15100649789902ddF31D6991e38E29256266",
       "decimals": 9,
-      "balance": "36952300647484",
+      "balance": "36952317036849",
       "refPrice": "782489000",
       "refPriceUpdatedAt": "1797169154",
       "inRemoval": false,
-      "planRefPrice": "789056000",
+      "planRefPrice": "787255000",
       "chainRefAtPlan": "782489000",
-      "priceA": 0.789056,
-      "priceB": 0.7884304959805045,
-      "disagreementBps": 8
+      "priceA": 0.787255,
+      "priceB": 0.7875177413343751,
+      "disagreementBps": 3
     },
     {
       "i": 4,
@@ -116,15 +116,15 @@
       "symbolSource": "rulebook",
       "address": "0x47420cD0A6e2bBA16DebbC6a126Bf8a7af9c174d",
       "decimals": 10,
-      "balance": "3450214473935",
+      "balance": "3450216004202",
       "refPrice": "5735000000",
       "refPriceUpdatedAt": "1797169154",
       "inRemoval": false,
       "planRefPrice": "5812000000",
       "chainRefAtPlan": "5735000000",
       "priceA": 58.12,
-      "priceB": 58.075410153903825,
-      "disagreementBps": 8
+      "priceB": 58.156299261841916,
+      "disagreementBps": 6
     },
     {
       "i": 5,
@@ -132,15 +132,15 @@
       "symbolSource": "rulebook",
       "address": "0x4037f0608746d8AfEFaD786e62a8b567DB1A067A",
       "decimals": 8,
-      "balance": "5573718001499",
+      "balance": "5573720473598",
       "refPrice": "2752160000",
       "refPriceUpdatedAt": "1797169154",
       "inRemoval": false,
-      "planRefPrice": "2771960000",
+      "planRefPrice": "2774170000",
       "chainRefAtPlan": "2752160000",
-      "priceA": 0.277196,
-      "priceB": 0.2773261759765058,
-      "disagreementBps": 5
+      "priceA": 0.277417,
+      "priceB": 0.2775388325310803,
+      "disagreementBps": 4
     },
     {
       "i": 6,
@@ -148,15 +148,15 @@
       "symbolSource": "rulebook",
       "address": "0xe7007EE036b22880eCe81b959DF1c8a5458b0A96",
       "decimals": 10,
-      "balance": "1305277625732",
+      "balance": "1305278204660",
       "refPrice": "6114000000",
       "refPriceUpdatedAt": "1797169154",
       "inRemoval": false,
-      "planRefPrice": "6130000000",
+      "planRefPrice": "6158000000",
       "chainRefAtPlan": "6114000000",
-      "priceA": 61.3,
-      "priceB": 61.239787902101845,
-      "disagreementBps": 10
+      "priceA": 61.58,
+      "priceB": 61.604396261110885,
+      "disagreementBps": 4
     },
     {
       "i": 7,
@@ -164,14 +164,14 @@
       "symbolSource": "rulebook",
       "address": "0xCeF31a0a4a630B8D850E328C44B8D18718FB0D12",
       "decimals": 7,
-      "balance": "916107650059",
+      "balance": "916108056379",
       "refPrice": "4781078000",
       "refPriceUpdatedAt": "1797169154",
       "inRemoval": false,
-      "planRefPrice": "4834652000",
+      "planRefPrice": "4821177000",
       "chainRefAtPlan": "4781078000",
-      "priceA": 0.04834652,
-      "priceB": 0.04832922982750293,
+      "priceA": 0.04821177,
+      "priceB": 0.04823290515418259,
       "disagreementBps": 4
     },
     {
@@ -180,15 +180,15 @@
       "symbolSource": "rulebook",
       "address": "0x643F0b8b6D3F1543D622ab265d23d2647f0CC02A",
       "decimals": 7,
-      "balance": "4161475256353",
+      "balance": "4161477102083",
       "refPrice": "172641000",
       "refPriceUpdatedAt": "1797169154",
       "inRemoval": false,
-      "planRefPrice": "169508000",
+      "planRefPrice": "169576000",
       "chainRefAtPlan": "172641000",
-      "priceA": 0.00169508,
-      "priceB": 0.001694429188215729,
-      "disagreementBps": 4
+      "priceA": 0.00169576,
+      "priceB": 0.0016952666990183258,
+      "disagreementBps": 3
     },
     {
       "i": 9,
@@ -196,15 +196,15 @@
       "symbolSource": "rulebook",
       "address": "0xf0Abf814683dbe1CF8cF423450ADFDcf85b744BC",
       "decimals": 10,
-      "balance": "4389217031205",
+      "balance": "4389218977945",
       "refPrice": "721000000",
       "refPriceUpdatedAt": "1797169154",
       "inRemoval": false,
-      "planRefPrice": "732000000",
+      "planRefPrice": "734000000",
       "chainRefAtPlan": "721000000",
-      "priceA": 7.32,
-      "priceB": 7.310081657229818,
-      "disagreementBps": 14
+      "priceA": 7.34,
+      "priceB": 7.33748403242126,
+      "disagreementBps": 3
     },
     {
       "i": 10,
@@ -212,15 +212,15 @@
       "symbolSource": "rulebook",
       "address": "0x466AE80FA247Da24764C9Cae9A1F8fDc240960C4",
       "decimals": 8,
-      "balance": "2201808355670",
+      "balance": "2201809332233",
       "refPrice": "1236900000",
       "refPriceUpdatedAt": "1797169154",
       "inRemoval": false,
-      "planRefPrice": "1260660000",
+      "planRefPrice": "1260050000",
       "chainRefAtPlan": "1236900000",
-      "priceA": 0.126066,
-      "priceB": 0.12592322006947415,
-      "disagreementBps": 11
+      "priceA": 0.126005,
+      "priceB": 0.12610117994124073,
+      "disagreementBps": 8
     },
     {
       "i": 11,
@@ -228,14 +228,14 @@
       "symbolSource": "rulebook",
       "address": "0x6d70C5084f5bf3F0CD94aDb803b958c456fB2324",
       "decimals": 8,
-      "balance": "2055431996143",
+      "balance": "2055432907785",
       "refPrice": "1244840000",
       "refPriceUpdatedAt": "1797169154",
       "inRemoval": false,
-      "planRefPrice": "1237330000",
+      "planRefPrice": "1232590000",
       "chainRefAtPlan": "1244840000",
-      "priceA": 0.123733,
-      "priceB": 0.12373445968681746,
+      "priceA": 0.123259,
+      "priceB": 0.12325841546124011,
       "disagreementBps": 0
     },
     {
@@ -244,15 +244,15 @@
       "symbolSource": "rulebook",
       "address": "0x358B0f199008dE9a2A6005698BBbc6950E19d22A",
       "decimals": 11,
-      "balance": "1179318138386",
+      "balance": "1179318661447",
       "refPrice": "1846400000",
       "refPriceUpdatedAt": "1797169154",
       "inRemoval": false,
-      "planRefPrice": "1875100000",
+      "planRefPrice": "1872700000",
       "chainRefAtPlan": "1846400000",
-      "priceA": 187.51,
-      "priceB": 187.51267242004144,
-      "disagreementBps": 0
+      "priceA": 187.27,
+      "priceB": 187.35234353787902,
+      "disagreementBps": 4
     },
     {
       "i": 13,
@@ -260,15 +260,15 @@
       "symbolSource": "rulebook",
       "address": "0x93765eBdf4b75d1d945c0EfA656A8802170040b6",
       "decimals": 9,
-      "balance": "363769287082",
+      "balance": "363769448425",
       "refPrice": "3920000000",
       "refPriceUpdatedAt": "1797169154",
       "inRemoval": false,
-      "planRefPrice": "4020000000",
+      "planRefPrice": "4040000000",
       "chainRefAtPlan": "3920000000",
-      "priceA": 4.02,
-      "priceB": 4.018093140059014,
-      "disagreementBps": 5
+      "priceA": 4.04,
+      "priceB": 4.041477015671209,
+      "disagreementBps": 4
     },
     {
       "i": 14,
@@ -276,15 +276,15 @@
       "symbolSource": "rulebook",
       "address": "0xf150Bc6654Ec9DAFd64f44B21CF5eB74fDDd5154",
       "decimals": 11,
-      "balance": "1103027547167",
+      "balance": "1103028036391",
       "refPrice": "3421800000",
       "refPriceUpdatedAt": "1797169154",
       "inRemoval": false,
-      "planRefPrice": "3484400000",
+      "planRefPrice": "3481000000",
       "chainRefAtPlan": "3421800000",
-      "priceA": 348.44,
-      "priceB": 347.980462165307,
-      "disagreementBps": 13
+      "priceA": 348.1,
+      "priceB": 347.27837416521857,
+      "disagreementBps": 24
     },
     {
       "i": 15,
@@ -292,15 +292,15 @@
       "symbolSource": "rulebook",
       "address": "0x579Cc91336eA92E06F30e725D303625836aDdC6A",
       "decimals": 7,
-      "balance": "233306094021",
+      "balance": "233306197499",
       "refPrice": "6956100000",
       "refPriceUpdatedAt": "1797169154",
       "inRemoval": false,
-      "planRefPrice": "7187100000",
+      "planRefPrice": "7158800000",
       "chainRefAtPlan": "6956100000",
-      "priceA": 0.071871,
-      "priceB": 0.07159320872868187,
-      "disagreementBps": 39
+      "priceA": 0.071588,
+      "priceB": 0.07145228718173538,
+      "disagreementBps": 19
     },
     {
       "i": 16,
@@ -308,15 +308,15 @@
       "symbolSource": "rulebook",
       "address": "0xb96D35FBbC9BffCBD157A8606dc6ef43B11E4049",
       "decimals": 9,
-      "balance": "766965397347",
+      "balance": "766965737518",
       "refPrice": "2510000000",
       "refPriceUpdatedAt": "1797169154",
       "inRemoval": false,
-      "planRefPrice": "2530000000",
+      "planRefPrice": "2520000000",
       "chainRefAtPlan": "2510000000",
-      "priceA": 2.53,
-      "priceB": 2.5280908268555353,
-      "disagreementBps": 8
+      "priceA": 2.52,
+      "priceB": 2.5258967529264624,
+      "disagreementBps": 23
     },
     {
       "i": 17,
@@ -324,15 +324,15 @@
       "symbolSource": "rulebook",
       "address": "0x3C725e370f8Ab6557eC21d9b94e6F95269f71674",
       "decimals": 9,
-      "balance": "260096230539",
+      "balance": "260096345900",
       "refPrice": "5810000000",
       "refPriceUpdatedAt": "1797169154",
       "inRemoval": false,
       "planRefPrice": "5800000000",
       "chainRefAtPlan": "5810000000",
       "priceA": 5.8,
-      "priceB": 5.792514456832985,
-      "disagreementBps": 13
+      "priceB": 5.799498223732044,
+      "disagreementBps": 1
     },
     {
       "i": 18,
@@ -340,15 +340,15 @@
       "symbolSource": "rulebook",
       "address": "0x1fA38B14335e3052B5C27D59D0C4b0597483a99D",
       "decimals": 12,
-      "balance": "9955843075629",
+      "balance": "9955847491320",
       "refPrice": "720290000",
       "refPriceUpdatedAt": "1797169154",
       "inRemoval": false,
-      "planRefPrice": "716730000",
+      "planRefPrice": "717560000",
       "chainRefAtPlan": "720290000",
-      "priceA": 716.73,
-      "priceB": 715.6382799203287,
-      "disagreementBps": 15
+      "priceA": 717.56,
+      "priceB": 717.3333967483032,
+      "disagreementBps": 3
     },
     {
       "i": 19,
@@ -356,15 +356,15 @@
       "symbolSource": "rulebook",
       "address": "0xB6Ea7403356Ec41526D52E9C9051725930278464",
       "decimals": 8,
-      "balance": "240218546844",
+      "balance": "240218653388",
       "refPrice": "5815140000",
       "refPriceUpdatedAt": "1797169154",
       "inRemoval": false,
-      "planRefPrice": "5823670000",
+      "planRefPrice": "5823610000",
       "chainRefAtPlan": "5815140000",
-      "priceA": 0.582367,
-      "priceB": 0.5818409391404868,
-      "disagreementBps": 9
+      "priceA": 0.582361,
+      "priceB": 0.5826226416656332,
+      "disagreementBps": 4
     }
   ],
   "adds": [
@@ -373,11 +373,11 @@
       "address": "0x405138C328445c84B17530D87c37De856984A3A6",
       "decimals": 10,
       "decimalsSource": "onchain 0x405138C328445c84B17530D87c37De856984A3A6 (mLTC)",
-      "priceA": 39.63,
-      "priceB": 39.731915100063624,
-      "disagreementBps": 26,
-      "firstRefPrice": "3963000000",
-      "firstRefPriceB": "3973191510",
+      "priceA": 39.58,
+      "priceB": 39.60848224157827,
+      "disagreementBps": 7,
+      "firstRefPrice": "3958000000",
+      "firstRefPriceB": "3960848224",
       "targetUnits": 0.00005660118150677028
     }
   ],
@@ -386,14 +386,25 @@
       "symbol": "RAIN",
       "address": "0x643F0b8b6D3F1543D622ab265d23d2647f0CC02A",
       "decimals": 7,
-      "balance": "4161475256353",
+      "balance": "4161477102083",
       "inRemoval": false
     }
   ],
-  "decisionSha256": null,
-  "decisionId": null,
+  "decisionSha256": "10a42c2851b383ad3e91c3f8637b0865cbcfabc9694c0ca16245e44c9832a350",
+  "decisionId": "2026-12-14-qx20-basket-reconstitution",
   "decisionFile": "trackrecord/decisions/2026-12-14-qx20-basket-reconstitution.md",
-  "announceTuple": null,
+  "announceTuple": {
+    "adds": [
+      "0x405138C328445c84B17530D87c37De856984A3A6"
+    ],
+    "addRefPrices": [
+      "3958000000"
+    ],
+    "removes": [
+      "0x643F0b8b6D3F1543D622ab265d23d2647f0CC02A"
+    ],
+    "decisionSha256": "0x10a42c2851b383ad3e91c3f8637b0865cbcfabc9694c0ca16245e44c9832a350"
+  },
   "carried": null,
   "policy": {
     "tolerancePoints": 5,
@@ -412,9 +423,9 @@
     {
       "symbol": "BTC",
       "bookUnits": 0.000009049708462716445,
-      "targetWeight": 0.5832347144971197,
-      "tradeTargetWeight": 0.5832347144970002,
-      "currentWeight": 0.6089651640636861,
+      "targetWeight": 0.5832369423423762,
+      "tradeTargetWeight": 0.5832369423419999,
+      "currentWeight": 0.6089651640636297,
       "driftPoints": 2.6,
       "traded": true,
       "reason": "above cap 60.9%"
@@ -422,9 +433,9 @@
     {
       "symbol": "ETH",
       "bookUnits": 0.00008887611379539244,
-      "targetWeight": 0.1767714452630706,
-      "tradeTargetWeight": 0.176771445263,
-      "currentWeight": 0.16691355486171183,
+      "targetWeight": 0.17677212049624177,
+      "tradeTargetWeight": 0.176772120496,
+      "currentWeight": 0.16691355486169684,
       "driftPoints": -1,
       "traded": true,
       "reason": "block: the book re-weighted every name of this block"
@@ -432,9 +443,9 @@
     {
       "symbol": "BNB",
       "bookUnits": 0.00009557782647309695,
-      "targetWeight": 0.05807481609485636,
-      "tradeTargetWeight": 0.05807481609500001,
-      "currentWeight": 0.05561393184809877,
+      "targetWeight": 0.05807503792956604,
+      "tradeTargetWeight": 0.05807503793,
+      "currentWeight": 0.05561393184809962,
       "driftPoints": -0.2,
       "traded": true,
       "reason": "block: the book re-weighted every name of this block"
@@ -442,9 +453,9 @@
     {
       "symbol": "XRP",
       "bookUnits": 0.04615789319323576,
-      "targetWeight": 0.048749337190381124,
-      "tradeTargetWeight": 0.048749337190000006,
-      "currentWeight": 0.04571883250679718,
+      "targetWeight": 0.04874952340354183,
+      "tradeTargetWeight": 0.048749523403999996,
+      "currentWeight": 0.045718832506794226,
       "driftPoints": -0.3,
       "traded": true,
       "reason": "block: the book re-weighted every name of this block"
@@ -452,9 +463,9 @@
     {
       "symbol": "SOL",
       "bookUnits": 0.0004305856636259895,
-      "targetWeight": 0.033330166596056185,
-      "tradeTargetWeight": 0.033330166596,
-      "currentWeight": 0.03128635167871038,
+      "targetWeight": 0.03333029391092909,
+      "tradeTargetWeight": 0.033330293911,
+      "currentWeight": 0.03128635167872354,
       "driftPoints": -0.2,
       "traded": true,
       "reason": "block: the book re-weighted every name of this block"
@@ -462,9 +473,9 @@
     {
       "symbol": "TRX",
       "bookUnits": 0.0690903968381175,
-      "targetWeight": 0.025664680494462827,
-      "tradeTargetWeight": 0.025664680494000003,
-      "currentWeight": 0.024254597856128365,
+      "targetWeight": 0.02566477852864234,
+      "tradeTargetWeight": 0.025664778528999996,
+      "currentWeight": 0.024254597856132303,
       "driftPoints": -0.1,
       "traded": true,
       "reason": "block: the book re-weighted every name of this block"
@@ -472,9 +483,9 @@
     {
       "symbol": "HYPE",
       "bookUnits": 0.00017259629908461847,
-      "targetWeight": 0.014242997884391786,
-      "tradeTargetWeight": 0.014242997884000002,
-      "currentWeight": 0.012618383889419944,
+      "targetWeight": 0.014243052289924391,
+      "tradeTargetWeight": 0.014243052289999999,
+      "currentWeight": 0.012618383889432228,
       "driftPoints": -0.2,
       "traded": true,
       "reason": "block: the book re-weighted every name of this block"
@@ -482,9 +493,9 @@
     {
       "symbol": "DOGE",
       "bookUnits": 0.11408768891299771,
-      "targetWeight": 0.007362225372778967,
-      "tradeTargetWeight": 0.007362225373000001,
-      "currentWeight": 0.00692544598780091,
+      "targetWeight": 0.007362253495074273,
+      "tradeTargetWeight": 0.007362253494999999,
+      "currentWeight": 0.006925445987807857,
       "driftPoints": 0,
       "traded": true,
       "reason": "block: the book re-weighted every name of this block"
@@ -494,7 +505,7 @@
       "bookUnits": 0,
       "targetWeight": 0,
       "tradeTargetWeight": 0,
-      "currentWeight": 0.0011359694905691221,
+      "currentWeight": 0.0011359694905692923,
       "driftPoints": 0.1,
       "traded": true,
       "reason": "remove"
@@ -502,9 +513,9 @@
     {
       "symbol": "LINK",
       "bookUnits": 0.0005571551697596025,
-      "targetWeight": 0.00542195521062856,
-      "tradeTargetWeight": 0.0054219552110000005,
-      "currentWeight": 0.005003774484175487,
+      "targetWeight": 0.005421975921462289,
+      "tradeTargetWeight": 0.005421975920999999,
+      "currentWeight": 0.005003774484176452,
       "driftPoints": 0,
       "traded": true,
       "reason": "block: the book re-weighted every name of this block"
@@ -512,9 +523,9 @@
     {
       "symbol": "ADA",
       "bookUnits": 0.027317306192941048,
-      "targetWeight": 0.004560547216286176,
-      "tradeTargetWeight": 0.004560547216,
-      "currentWeight": 0.00430615355825449,
+      "targetWeight": 0.00456056463670583,
+      "tradeTargetWeight": 0.004560564637,
+      "currentWeight": 0.004306153558254676,
       "driftPoints": 0,
       "traded": true,
       "reason": "block: the book re-weighted every name of this block"
@@ -522,9 +533,9 @@
     {
       "symbol": "XLM",
       "bookUnits": 0.025773068587786947,
-      "targetWeight": 0.004330361577923096,
-      "tradeTargetWeight": 0.004330361578000001,
-      "currentWeight": 0.004045684908206254,
+      "targetWeight": 0.004330378119077559,
+      "tradeTargetWeight": 0.004330378118999999,
+      "currentWeight": 0.004045684908208338,
       "driftPoints": 0,
       "traded": true,
       "reason": "block: the book re-weighted every name of this block"
@@ -532,9 +543,9 @@
     {
       "symbol": "BCH",
       "bookUnits": 0.000014620631284194809,
-      "targetWeight": 0.0036436479828822602,
-      "tradeTargetWeight": 0.0036436479830000003,
-      "currentWeight": 0.0034429615880538023,
+      "targetWeight": 0.0036436619009218994,
+      "tradeTargetWeight": 0.0036436619009999997,
+      "currentWeight": 0.003442961588056101,
       "driftPoints": 0,
       "traded": true,
       "reason": "block: the book re-weighted every name of this block"
@@ -542,9 +553,9 @@
     {
       "symbol": "UNI",
       "bookUnits": 0.00044066779916353076,
-      "targetWeight": 0.0023315346811438897,
-      "tradeTargetWeight": 0.0023315346810000004,
-      "currentWeight": 0.0022546934527918634,
+      "targetWeight": 0.002331543587161228,
+      "tradeTargetWeight": 0.0023315435869999995,
+      "currentWeight": 0.0022546934527996718,
       "driftPoints": 0,
       "traded": true,
       "reason": "block: the book re-weighted every name of this block"
@@ -552,9 +563,9 @@
     {
       "symbol": "XMR",
       "bookUnits": 0.000013690526656485952,
-      "targetWeight": 0.0063229430978427375,
-      "tradeTargetWeight": 0.006322943098000001,
-      "currentWeight": 0.005967829246193838,
+      "targetWeight": 0.006322967250278177,
+      "tradeTargetWeight": 0.0063229672499999995,
+      "currentWeight": 0.005967829246198028,
       "driftPoints": 0,
       "traded": true,
       "reason": "block: the book re-weighted every name of this block"
@@ -562,9 +573,9 @@
     {
       "symbol": "CC",
       "bookUnits": 0.029168249630726655,
-      "targetWeight": 0.002738550041562904,
-      "tradeTargetWeight": 0.002738550042,
-      "currentWeight": 0.002566062956908555,
+      "targetWeight": 0.002738560502301211,
+      "tradeTargetWeight": 0.002738560502,
+      "currentWeight": 0.002566062956911793,
       "driftPoints": 0,
       "traded": true,
       "reason": "block: the book re-weighted every name of this block"
@@ -572,9 +583,9 @@
     {
       "symbol": "NEAR",
       "bookUnits": 0.000953258397681062,
-      "targetWeight": 0.003229452176509684,
-      "tradeTargetWeight": 0.0032294521770000004,
-      "currentWeight": 0.0030438615864606363,
+      "targetWeight": 0.003229464512400422,
+      "tradeTargetWeight": 0.0032294645119999997,
+      "currentWeight": 0.0030438615864631486,
       "driftPoints": 0,
       "traded": true,
       "reason": "block: the book re-weighted every name of this block"
@@ -582,9 +593,9 @@
     {
       "symbol": "AVAX",
       "bookUnits": 0.0003247081758975624,
-      "targetWeight": 0.002546325109455429,
-      "tradeTargetWeight": 0.0025463251090000003,
-      "currentWeight": 0.0023893820587145573,
+      "targetWeight": 0.0025463348359311953,
+      "tradeTargetWeight": 0.002546334836,
+      "currentWeight": 0.002389382058724918,
       "driftPoints": 0,
       "traded": true,
       "reason": "block: the book re-weighted every name of this block"
@@ -592,9 +603,9 @@
     {
       "symbol": "ZEC",
       "bookUnits": 0.000012400841435104185,
-      "targetWeight": 0.012055994358206156,
-      "tradeTargetWeight": 0.012055994358000002,
-      "currentWeight": 0.011338636580787284,
+      "targetWeight": 0.01205604040980284,
+      "tradeTargetWeight": 0.01205604041,
+      "currentWeight": 0.011338636580786408,
       "driftPoints": -0.1,
       "traded": true,
       "reason": "block: the book re-weighted every name of this block"
@@ -602,9 +613,9 @@
     {
       "symbol": "SUI",
       "bookUnits": 0.003007757094547988,
-      "targetWeight": 0.00236073604457181,
-      "tradeTargetWeight": 0.0023607360450000003,
-      "currentWeight": 0.002208727396530785,
+      "targetWeight": 0.002360745062132782,
+      "tradeTargetWeight": 0.002360745062,
+      "currentWeight": 0.0022087273965347423,
       "driftPoints": 0,
       "traded": true,
       "reason": "block: the book re-weighted every name of this block"
@@ -612,8 +623,8 @@
     {
       "symbol": "LTC",
       "bookUnits": 0.00005660118150677028,
-      "targetWeight": 0.003027569109869505,
-      "tradeTargetWeight": 0.0030275691100000003,
+      "targetWeight": 0.0030237608655282514,
+      "tradeTargetWeight": 0.003023760866,
       "currentWeight": 0,
       "driftPoints": -0.3,
       "traded": true,
@@ -627,10 +638,10 @@
       "sellAddress": "0xfe90560cf3eE5f85493dca38fB2bF56179F0a4FE",
       "buy": "ETH",
       "buyAddress": "0xdBb6c0f79935a8dD3cfAc88B4F8586F563320aC2",
-      "sellAmount": "1305702684451",
-      "sellValueUsd": 6234.59974798508,
-      "expectedBuyAtFair": "4230834310290",
-      "expectedBuyAtOpen": "4315450996496",
+      "sellAmount": "1305792699938",
+      "sellValueUsd": 6235.029562933956,
+      "expectedBuyAtFair": "4231125985121",
+      "expectedBuyAtOpen": "4315748504824",
       "duration": 1800,
       "drain": false,
       "reason": "above cap 60.9% → block: the book re-weighted every name of this block"
@@ -641,10 +652,10 @@
       "sellAddress": "0xfe90560cf3eE5f85493dca38fB2bF56179F0a4FE",
       "buy": "XRP",
       "buyAddress": "0x5C0F15100649789902ddF31D6991e38E29256266",
-      "sellAmount": "401398061758",
-      "sellValueUsd": 1916.6356050882741,
-      "expectedBuyAtFair": "2449409007780",
-      "expectedBuyAtOpen": "2498397187936",
+      "sellAmount": "401422904318",
+      "sellValueUsd": 1916.7542258280182,
+      "expectedBuyAtFair": "2449560601911",
+      "expectedBuyAtOpen": "2498551813950",
       "duration": 1800,
       "drain": false,
       "reason": "above cap 60.9% → block: the book re-weighted every name of this block"
@@ -655,10 +666,10 @@
       "sellAddress": "0xfe90560cf3eE5f85493dca38fB2bF56179F0a4FE",
       "buy": "LTC",
       "buyAddress": "0x405138C328445c84B17530D87c37De856984A3A6",
-      "sellAmount": "401009237612",
-      "sellValueUsd": 1914.779008673539,
-      "expectedBuyAtFair": "483164019348",
-      "expectedBuyAtOpen": "492827299735",
+      "sellAmount": "400505003632",
+      "sellValueUsd": 1912.3713418424368,
+      "expectedBuyAtFair": "483166079294",
+      "expectedBuyAtOpen": "492829400880",
       "duration": 1800,
       "drain": false,
       "reason": "above cap 60.9% → add"
@@ -669,10 +680,10 @@
       "sellAddress": "0xfe90560cf3eE5f85493dca38fB2bF56179F0a4FE",
       "buy": "BNB",
       "buyAddress": "0x1607e70cAC3FAc0B413d0948D2117b12b1F78212",
-      "sellAmount": "325950384565",
-      "sellValueUsd": 1556.3804912594185,
-      "expectedBuyAtFair": "345724041775",
-      "expectedBuyAtOpen": "352638522611",
+      "sellAmount": "325979911756",
+      "sellValueUsd": 1556.5214806437245,
+      "expectedBuyAtFair": "345755360222",
+      "expectedBuyAtOpen": "352670467427",
       "duration": 1800,
       "drain": false,
       "reason": "above cap 60.9% → block: the book re-weighted every name of this block"
@@ -683,10 +694,10 @@
       "sellAddress": "0xfe90560cf3eE5f85493dca38fB2bF56179F0a4FE",
       "buy": "SOL",
       "buyAddress": "0x47420cD0A6e2bBA16DebbC6a126Bf8a7af9c174d",
-      "sellAmount": "270708489889",
-      "sellValueUsd": 1292.6059683709861,
-      "expectedBuyAtFair": "225389009307",
-      "expectedBuyAtOpen": "229896789494",
+      "sellAmount": "270725473157",
+      "sellValueUsd": 1292.6870617773593,
+      "expectedBuyAtFair": "225403149395",
+      "expectedBuyAtOpen": "229911212383",
       "duration": 1800,
       "drain": false,
       "reason": "above cap 60.9% → block: the book re-weighted every name of this block"
@@ -697,10 +708,10 @@
       "sellAddress": "0xfe90560cf3eE5f85493dca38fB2bF56179F0a4FE",
       "buy": "HYPE",
       "buyAddress": "0xe7007EE036b22880eCe81b959DF1c8a5458b0A96",
-      "sellAmount": "215184260279",
-      "sellValueUsd": 1027.4833244061972,
-      "expectedBuyAtFair": "168054191104",
-      "expectedBuyAtOpen": "171415274927",
+      "sellAmount": "215191561934",
+      "sellValueUsd": 1027.5181890786566,
+      "expectedBuyAtFair": "168059893536",
+      "expectedBuyAtOpen": "171421091407",
       "duration": 1800,
       "drain": false,
       "reason": "above cap 60.9% → block: the book re-weighted every name of this block"
@@ -711,10 +722,10 @@
       "sellAddress": "0xfe90560cf3eE5f85493dca38fB2bF56179F0a4FE",
       "buy": "TRX",
       "buyAddress": "0x4037f0608746d8AfEFaD786e62a8b567DB1A067A",
-      "sellAmount": "186769035830",
-      "sellValueUsd": 891.8034691846669,
-      "expectedBuyAtFair": "324037653765",
-      "expectedBuyAtOpen": "330518406841",
+      "sellAmount": "186782103657",
+      "sellValueUsd": 891.8658667518093,
+      "expectedBuyAtFair": "324060325981",
+      "expectedBuyAtOpen": "330541532501",
       "duration": 1800,
       "drain": false,
       "reason": "above cap 60.9% → block: the book re-weighted every name of this block"
@@ -725,10 +736,10 @@
       "sellAddress": "0xfe90560cf3eE5f85493dca38fB2bF56179F0a4FE",
       "buy": "ZEC",
       "buyAddress": "0x1fA38B14335e3052B5C27D59D0C4b0597483a99D",
-      "sellAmount": "95015864174",
-      "sellValueUsd": 453.6912498444326,
-      "expectedBuyAtFair": "629873037033",
-      "expectedBuyAtOpen": "642470497774",
+      "sellAmount": "95022006024",
+      "sellValueUsd": 453.72057656399755,
+      "expectedBuyAtFair": "629913752189",
+      "expectedBuyAtOpen": "642512027233",
       "duration": 1800,
       "drain": false,
       "reason": "above cap 60.9% → block: the book re-weighted every name of this block"
@@ -739,10 +750,10 @@
       "sellAddress": "0xfe90560cf3eE5f85493dca38fB2bF56179F0a4FE",
       "buy": "DOGE",
       "buyAddress": "0xCeF31a0a4a630B8D850E328C44B8D18718FB0D12",
-      "sellAmount": "57852541725",
-      "sellValueUsd": 276.2401014827025,
-      "expectedBuyAtFair": "57777785990",
-      "expectedBuyAtOpen": "58933341710",
+      "sellAmount": "57856292216",
+      "sellValueUsd": 276.2580097021784,
+      "expectedBuyAtFair": "57781531635",
+      "expectedBuyAtOpen": "58937162268",
       "duration": 1800,
       "drain": false,
       "reason": "above cap 60.9% → block: the book re-weighted every name of this block"
@@ -753,10 +764,10 @@
       "sellAddress": "0xfe90560cf3eE5f85493dca38fB2bF56179F0a4FE",
       "buy": "LINK",
       "buyAddress": "0xf0Abf814683dbe1CF8cF423450ADFDcf85b744BC",
-      "sellAmount": "55389102066",
-      "sellValueUsd": 264.4774234549434,
-      "expectedBuyAtFair": "366820282185",
-      "expectedBuyAtOpen": "374156687829",
+      "sellAmount": "55391869726",
+      "sellValueUsd": 264.4906387546774,
+      "expectedBuyAtFair": "366838611311",
+      "expectedBuyAtOpen": "374175383538",
       "duration": 1800,
       "drain": false,
       "reason": "above cap 60.9% → block: the book re-weighted every name of this block"
@@ -767,10 +778,10 @@
       "sellAddress": "0xfe90560cf3eE5f85493dca38fB2bF56179F0a4FE",
       "buy": "XMR",
       "buyAddress": "0xf150Bc6654Ec9DAFd64f44B21CF5eB74fDDd5154",
-      "sellAmount": "47035733885",
-      "sellValueUsd": 224.5909257274865,
-      "expectedBuyAtFair": "65635316421",
-      "expectedBuyAtOpen": "66948022750",
+      "sellAmount": "47038953742",
+      "sellValueUsd": 224.6063002226758,
+      "expectedBuyAtFair": "65639809523",
+      "expectedBuyAtOpen": "66952605714",
       "duration": 1800,
       "drain": false,
       "reason": "above cap 60.9% → block: the book re-weighted every name of this block"
@@ -781,10 +792,10 @@
       "sellAddress": "0xfe90560cf3eE5f85493dca38fB2bF56179F0a4FE",
       "buy": "XLM",
       "buyAddress": "0x6d70C5084f5bf3F0CD94aDb803b958c456fB2324",
-      "sellAmount": "37706149776",
-      "sellValueUsd": 180.0430945654224,
-      "expectedBuyAtFair": "144631514545",
-      "expectedBuyAtOpen": "147524144836",
+      "sellAmount": "37708357398",
+      "sellValueUsd": 180.0536357397102,
+      "expectedBuyAtFair": "144639982440",
+      "expectedBuyAtOpen": "147532782089",
       "duration": 1800,
       "drain": false,
       "reason": "above cap 60.9% → block: the book re-weighted every name of this block"
@@ -795,10 +806,10 @@
       "sellAddress": "0xfe90560cf3eE5f85493dca38fB2bF56179F0a4FE",
       "buy": "ADA",
       "buyAddress": "0x466AE80FA247Da24764C9Cae9A1F8fDc240960C4",
-      "sellAmount": "8342015633",
-      "sellValueUsd": 39.832290446011704,
-      "expectedBuyAtFair": "32203323184",
-      "expectedBuyAtOpen": "32847389648",
+      "sellAmount": "8352851833",
+      "sellValueUsd": 39.8840322173917,
+      "expectedBuyAtFair": "32245154999",
+      "expectedBuyAtOpen": "32890058099",
       "duration": 1800,
       "drain": false,
       "reason": "above cap 60.9% → block: the book re-weighted every name of this block"
@@ -809,10 +820,10 @@
       "sellAddress": "0x643F0b8b6D3F1543D622ab265d23d2647f0CC02A",
       "buy": "ADA",
       "buyAddress": "0x466AE80FA247Da24764C9Cae9A1F8fDc240960C4",
-      "sellAmount": "701214566158",
-      "sellValueUsd": 121.05838391608329,
-      "expectedBuyAtFair": "97872409990",
-      "expectedBuyAtOpen": "99829858190",
+      "sellAmount": "700979091762",
+      "sellValueUsd": 121.01773138088343,
+      "expectedBuyAtFair": "97839543521",
+      "expectedBuyAtOpen": "99796334392",
       "duration": 1800,
       "drain": false,
       "reason": "remove → block: the book re-weighted every name of this block"
@@ -823,10 +834,10 @@
       "sellAddress": "0x643F0b8b6D3F1543D622ab265d23d2647f0CC02A",
       "buy": "BCH",
       "buyAddress": "0x358B0f199008dE9a2A6005698BBbc6950E19d22A",
-      "sellAmount": "735188289640",
-      "sellValueUsd": 126.92364151173925,
-      "expectedBuyAtFair": "68741140334",
-      "expectedBuyAtOpen": "70115963141",
+      "sellAmount": "735239602498",
+      "sellValueUsd": 126.93250021485721,
+      "expectedBuyAtFair": "68745938158",
+      "expectedBuyAtOpen": "70120856922",
       "duration": 1800,
       "drain": false,
       "reason": "remove → block: the book re-weighted every name of this block"
@@ -837,10 +848,10 @@
       "sellAddress": "0x643F0b8b6D3F1543D622ab265d23d2647f0CC02A",
       "buy": "NEAR",
       "buyAddress": "0xb96D35FBbC9BffCBD157A8606dc6ef43B11E4049",
-      "sellAmount": "679886789877",
-      "sellValueUsd": 117.37633529115516,
-      "expectedBuyAtFair": "46763480196",
-      "expectedBuyAtOpen": "47698749800",
+      "sellAmount": "679932279091",
+      "sellValueUsd": 117.38418859454933,
+      "expectedBuyAtFair": "46766609002",
+      "expectedBuyAtOpen": "47701941183",
       "duration": 1800,
       "drain": false,
       "reason": "remove → block: the book re-weighted every name of this block"
@@ -851,10 +862,10 @@
       "sellAddress": "0x643F0b8b6D3F1543D622ab265d23d2647f0CC02A",
       "buy": "CC",
       "buyAddress": "0x579Cc91336eA92E06F30e725D303625836aDdC6A",
-      "sellAmount": "631883816077",
-      "sellValueUsd": 109.08905389134937,
-      "expectedBuyAtFair": "15682502249",
-      "expectedBuyAtOpen": "15996152294",
+      "sellAmount": "631922415178",
+      "sellValueUsd": 109.09571767874509,
+      "expectedBuyAtFair": "15683460227",
+      "expectedBuyAtOpen": "15997129432",
       "duration": 1800,
       "drain": false,
       "reason": "remove → block: the book re-weighted every name of this block"
@@ -865,10 +876,10 @@
       "sellAddress": "0x643F0b8b6D3F1543D622ab265d23d2647f0CC02A",
       "buy": "AVAX",
       "buyAddress": "0x3C725e370f8Ab6557eC21d9b94e6F95269f71674",
-      "sellAmount": "574940283028",
-      "sellValueUsd": 99.25826540223694,
-      "expectedBuyAtFair": "17084038796",
-      "expectedBuyAtOpen": "17425719572",
+      "sellAmount": "574976171597",
+      "sellValueUsd": 99.26446124067768,
+      "expectedBuyAtFair": "17085105205",
+      "expectedBuyAtOpen": "17426807310",
       "duration": 1800,
       "drain": false,
       "reason": "remove → block: the book re-weighted every name of this block"
@@ -879,10 +890,10 @@
       "sellAddress": "0x643F0b8b6D3F1543D622ab265d23d2647f0CC02A",
       "buy": "SUI",
       "buyAddress": "0xB6Ea7403356Ec41526D52E9C9051725930278464",
-      "sellAmount": "556863749077",
-      "sellValueUsd": 96.13751450440236,
-      "expectedBuyAtFair": "16532278588",
-      "expectedBuyAtOpen": "16862924160",
+      "sellAmount": "556897028659",
+      "sellValueUsd": 96.14325992471842,
+      "expectedBuyAtFair": "16533266599",
+      "expectedBuyAtOpen": "16863931931",
       "duration": 1800,
       "drain": false,
       "reason": "remove → block: the book re-weighted every name of this block"
@@ -893,10 +904,10 @@
       "sellAddress": "0x643F0b8b6D3F1543D622ab265d23d2647f0CC02A",
       "buy": "UNI",
       "buyAddress": "0x93765eBdf4b75d1d945c0EfA656A8802170040b6",
-      "sellAmount": "281497762496",
-      "sellValueUsd": 48.59805521507194,
-      "expectedBuyAtFair": "12397463066",
-      "expectedBuyAtOpen": "12645412328",
+      "sellAmount": "281530513298",
+      "sellValueUsd": 48.60370934628002,
+      "expectedBuyAtFair": "12398905446",
+      "expectedBuyAtOpen": "12646883555",
       "duration": 1800,
       "drain": true,
       "reason": "remove → block: the book re-weighted every name of this block"
@@ -905,43 +916,43 @@
   "expectedPostTradeWeights": [
     {
       "symbol": "BTC",
-      "weight": 0.5832347144970116,
-      "targetWeight": 0.5832347144971197
+      "weight": 0.5832369423420227,
+      "targetWeight": 0.5832369423423762
     },
     {
       "symbol": "ETH",
-      "weight": 0.1767714452629886,
-      "targetWeight": 0.1767714452630706
+      "weight": 0.1767721204959868,
+      "targetWeight": 0.17677212049624177
     },
     {
       "symbol": "BNB",
-      "weight": 0.05807481609499894,
-      "targetWeight": 0.05807481609485636
+      "weight": 0.05807503792999578,
+      "targetWeight": 0.05807503792956604
     },
     {
       "symbol": "XRP",
-      "weight": 0.048749337189997424,
-      "targetWeight": 0.048749337190381124
+      "weight": 0.048749523403991,
+      "targetWeight": 0.04874952340354183
     },
     {
       "symbol": "SOL",
-      "weight": 0.03333016659600317,
-      "targetWeight": 0.033330166596056185
+      "weight": 0.033330293910997864,
+      "targetWeight": 0.03333029391092909
     },
     {
       "symbol": "TRX",
-      "weight": 0.025664680493999704,
-      "targetWeight": 0.025664680494462827
+      "weight": 0.0256647785289916,
+      "targetWeight": 0.02566477852864234
     },
     {
       "symbol": "HYPE",
-      "weight": 0.014242997883998958,
-      "targetWeight": 0.014242997884391786
+      "weight": 0.014243052289994144,
+      "targetWeight": 0.014243052289924391
     },
     {
       "symbol": "DOGE",
-      "weight": 0.007362225372999017,
-      "targetWeight": 0.007362225372778967
+      "weight": 0.00736225349500553,
+      "targetWeight": 0.007362253495074273
     },
     {
       "symbol": "RAIN",
@@ -950,70 +961,69 @@
     },
     {
       "symbol": "LINK",
-      "weight": 0.0054219552109940885,
-      "targetWeight": 0.00542195521062856
+      "weight": 0.005421975920994885,
+      "targetWeight": 0.005421975921462289
     },
     {
       "symbol": "ADA",
-      "weight": 0.004560547215998023,
-      "targetWeight": 0.004560547216286176
+      "weight": 0.004560564637000404,
+      "targetWeight": 0.00456056463670583
     },
     {
       "symbol": "XLM",
-      "weight": 0.004330361577997895,
-      "targetWeight": 0.004330361577923096
+      "weight": 0.004330378118998231,
+      "targetWeight": 0.004330378119077559
     },
     {
       "symbol": "BCH",
-      "weight": 0.0036436479830011595,
-      "targetWeight": 0.0036436479828822602
+      "weight": 0.0036436619009996896,
+      "targetWeight": 0.0036436619009218994
     },
     {
       "symbol": "UNI",
-      "weight": 0.0023315346810063443,
-      "targetWeight": 0.0023315346811438897
+      "weight": 0.002331543587004093,
+      "targetWeight": 0.002331543587161228
     },
     {
       "symbol": "XMR",
-      "weight": 0.006322943097997485,
-      "targetWeight": 0.0063229430978427375
+      "weight": 0.006322967250003915,
+      "targetWeight": 0.006322967250278177
     },
     {
       "symbol": "CC",
-      "weight": 0.0027385500420042948,
-      "targetWeight": 0.002738550041562904
+      "weight": 0.0027385605020095387,
+      "targetWeight": 0.002738560502301211
     },
     {
       "symbol": "NEAR",
-      "weight": 0.003229452177001014,
-      "targetWeight": 0.003229452176509684
+      "weight": 0.003229464512000414,
+      "targetWeight": 0.003229464512400422
     },
     {
       "symbol": "AVAX",
-      "weight": 0.0025463251090037248,
-      "targetWeight": 0.002546325109455429
+      "weight": 0.0025463348360004277,
+      "targetWeight": 0.0025463348359311953
     },
     {
       "symbol": "ZEC",
-      "weight": 0.012055994357993446,
-      "targetWeight": 0.012055994358206156
+      "weight": 0.012056040409996404,
+      "targetWeight": 0.01205604040980284
     },
     {
       "symbol": "SUI",
-      "weight": 0.002360736045005682,
-      "targetWeight": 0.00236073604457181
+      "weight": 0.0023607450620089076,
+      "targetWeight": 0.002360745062132782
     },
     {
       "symbol": "LTC",
-      "weight": 0.003027569109999467,
-      "targetWeight": 0.003027569109869505
+      "weight": 0.003023760865997685,
+      "targetWeight": 0.0030237608655282514
     }
   ],
   "notes": [
     "block rule: every name of the basket is traded to its book weight (opened by BTC, RAIN, LTC; 18 name(s) added: ETH, BNB, XRP, SOL, TRX, HYPE, DOGE, LINK, ADA, XLM, BCH, UNI, XMR, CC, NEAR, AVAX, ZEC, SUI)",
     "priced-adds vault: the announcement commits each add's first reference: announceTuple.addRefPrices[i] = that add's firstRefPrice (source A of this plan's date at the mock's decimals; the two-source gate applies at the announcement); adds and removes are listed in ascending address order",
-    "The vault lags the index by REGISTRY_DELAY (7 days) at every registry change; the record does not wait. Publish the tracking difference.",
-    "announce tuple incomplete: addresses ok; decisionSha256 null (anchor the decision document first)"
+    "The vault lags the index by REGISTRY_DELAY (7 days) at every registry change; the record does not wait. Publish the tracking difference."
   ],
   "announce": null,
   "execute": null,
