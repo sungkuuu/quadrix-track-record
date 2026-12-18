@@ -303,14 +303,39 @@ auction is open:
 4. **Daily loss budget.** Fills below reference draw on `dailyLossBudgetBps`;
    when it trips (`DailyBudgetExceeded`) the auction waits for the next UTC
    day. That is the policy working; do not loosen it mid-rebalance. On a
-   day-band vault our own fair fills draw on it too, since `lossAtRef` is
-   measured at yesterday's start prices: the vault refuses a fill past the
-   budget with a revert, and the auctions stage stops at that step with
-   `DailyBudgetExceeded` (nothing is sent; the auction stays open until its
-   duration ends or a re-run cancels it). Before an auction day, estimate the
-   session's loss at yesterday's start prices (each planned trade's sell
-   amount at the sell leg's start price less its buy amount at the buy leg's)
-   against `dailyLossBudgetBps`.
+   day-band vault our own fair fills can draw on it too, since `lossAtRef` is
+   measured at yesterday's start prices: a fair fill books a loss when the
+   sell leg's reference fell against the buy leg's since then. Each fill's
+   loss is floored at 0; gains do not offset losses within the day. The
+   contract refuses a fill past the budget: the keeper's simulation of the
+   fill reverts with `DailyBudgetExceeded`, the fill is not sent, and the
+   auctions stage stops at that step (the trade's re-posts and its
+   `openAuction` were sent; the auction stays open until its duration ends
+   or a re-run cancels it — until then any bidder the vault admits can fill
+   it within the budget left, anywhere left on its curve down to the floor;
+   the keeper can cancel it by hand with `cancelAuction` to close it
+   sooner). When another fill uses up the budget between the simulation
+   and the block, our fill is mined as a revert instead, and the stage
+   stops at that step the same way. Once a fill of the day has fixed the
+   base, what is left of the day's budget cannot grow that UTC day while
+   `dailyLossBudgetBps` is unchanged and shares stay outstanding: the base
+   stays fixed and the day's booked loss only grows.
+   The start prices do not change within a UTC day either, so a re-run on
+   the same UTC day meets the same refusal at the same trade unless that
+   trade's own charge comes out smaller than at the refusal — for example
+   when shares were created in between (the charge is scaled per share) or
+   the fill lands a few bp higher in the fair window (it pays more). (A
+   refused fill fixes nothing: when it was the day's first, each try counts
+   the base again from the references fresh at that moment.) Wait for the
+   next UTC day and a plan made that day. Before an auction day, estimate
+   the session's loss at yesterday's start prices (each planned trade's sell
+   amount at the sell leg's start price less its buy amount at the buy
+   leg's, each floored at 0) against the day's budget: `dailyLossBudgetBps`
+   of `budgetValue`. The contract fixes `budgetValue` at the day's first
+   fill, at yesterday's start prices, and counts only the holdings whose
+   reference is then no older than `maxRefAge` and that have a loss anchor —
+   so the day's budget can be far below `dailyLossBudgetBps` of the whole
+   vault when few references are fresh at that fill.
 5. **Log every override** in the table below, as for the NAV keeper.
 
 The paper record does not wait for any of this: the level moves on day 0,
@@ -369,10 +394,10 @@ Every tool is a dry run unless `live` is ticked and `confirm` is `EXECUTE`.
   pays in a pro-rata slice of the leaving asset — the remnant is re-drained at
   once from the live balance (under $1: filled at the curve's open without
   waiting, at most 2% over reference on less than $1, no loss at the current
-  references), up to
-  five times, then the asset is written to the plan's `finalizePending` and the
-  run continues. The auctions stage, `finalize` and `verify` print it as
-  **PENDING** and exit 0; the workflow summary shows the PENDING lines.
+  references), up to five times, then the asset is written to the plan's
+  `finalizePending` and the run continues. The auctions stage, `finalize`
+  and `verify` print it as **PENDING** and exit 0; the workflow summary shows
+  the PENDING lines.
   Nothing is lost while it waits — redemptions pay the remnant pro rata and
   the record is unaffected — and re-running the `auctions` stage drains and
   finalizes it: the same UTC day with the same plan, or on a later day after
@@ -429,6 +454,33 @@ Every tool is a dry run unless `live` is ticked and `confirm` is `EXECUTE`.
   stale), drop a finalized removal from it (keep one that is PENDING, so it
   stays marked), and remove `keeper/pending-registry-{index}.json` (the
   planner refuses a work order that no longer matches the registry).
+- **Day-band vault: from the execution day to the auction day.** On a
+  day-band vault (`refDayBandBps` on chain) every fill leg needs a loss
+  anchor, so an asset admitted on UTC day D is traded from D + 2 at the
+  earliest: `day7` runs execute and first-prices on D, logs "auctions: not
+  today" and stops without failing, and the `auctions` stage refuses ("no
+  loss anchor yet") until then. So two steps of "After the session" (2 and
+  3 below) come before the session, on main:
+  1. On D, give the plan stage the same `mocks` input as the plan that
+     announced (`keeper/mocks/{date}.json`) when the work order
+     (`keeper/pending-registry-{index}.json`) has no address for an add; the
+     planner otherwise refuses ("address null differs from the announced
+     …").
+  2. Before the daily mark of D + 1, add each new mock to the rulebook's
+     `basket.assets`. The daily mark (`keeper/basket-mark.mjs`) posts only
+     the registry assets the rulebook names; a missed post moves the first
+     day with a loss anchor later.
+  3. After execute and before the auction day's plan, remove
+     `keeper/pending-registry-{index}.json`.
+  4. On the auction day: the daily mark, then `plan` with `reweight_block`
+     (it sees no add; "Resuming after execute"), then the `auctions` stage.
+     Start the session so that its first fill lands within `maxRefAge` of
+     the daily mark (under the `fair` policy our first fill comes about two
+     thirds into the first auction: 1,140–1,205 s of a 1,800 s auction at
+     `maxFillLossBps` 100 and the keeper's default 10 bp fair window): the
+     day's loss budget counts only the holdings whose reference is no older
+     than `maxRefAge` at the day's first fill, and the session re-posts only
+     the two legs of each trade.
 - **Rehearsal.** `node keeper/rehearse-day7.mjs --date <today>` forks GIWA
   Sepolia on a local anvil and runs the day's real work orders through every
   tool above (set-bidder, deploy-mocks, plan, draft, announce with its
@@ -580,7 +632,25 @@ mined the chain-side records below pick it up. Then, per stage:
 
 Known limits: a re-run that finds a fill matching two planned trades, a
 `sent` entry with no receipt, or a HALT on an adopted fill stops and says what
-to check — none of them proceeds. A transaction nonce read from a lagging
+to check — none of them proceeds in that run. A HALT on a fill comes after
+the fill is recorded in `plan.fills` (in a live run, and in a `verify` run
+even when it is a dry run; a dry run of another stage does not record it,
+although its HALT text for an unknown loss also says "is recorded"),
+so a re-run does not judge that fill again and goes on: do the check
+before re-running. On a day-band vault the keeper reads `refPrice` of
+both legs at the end of the fill's block (an `eth_call` pinned at that
+block). These are the references the fill used unless one changed later in
+that block: a `RefPricePosted` of either leg after the fill (the daily mark
+signs with the same key as the keeper's re-posts) can make
+`lossAtCurrentRef` differ from the loss at the references the fill used, and
+`finalizeRemoval` deletes the removed asset's reference (it then reads 0 and
+`lossAtCurrentRef` is recorded null, unknown). Check such a fill, and any
+fill recorded with `lossAtCurrentRef` null, by hand: for each leg, look in
+the fill's block for a `RefPricePosted` of that leg — the last one before
+the fill is the price the fill used; if none comes before the fill, read
+`refPrice` at the block before. The fill lost nothing at the current
+references when `buyPaid × refPrice(buy)` is not
+below `sellTaken × refPrice(sell)`. A transaction nonce read from a lagging
 node can be stale; a send it refuses as "nonce too low" is retried by
 `sendNonceSafe`, and one it accepts but never mines ends as a `sent` entry
 without a receipt (REFUSED on the next run until it is looked up).
@@ -640,22 +710,31 @@ vault, not as errors:
   current references). On a vault without a day band that loss is the
   event's `lossAtRef`. On a day-band vault `lossAtRef` is measured at
   yesterday's start prices (the loss anchors) and is what the daily budget is
-  charged: a fill at fair books `lossAtRef` > 0 whenever the sell leg's
-  reference fell against the buy leg's since the anchors. There the keeper
-  recomputes the loss from the event's `sellTaken` and `buyPaid` at the
-  references of the fill's block (`refSell`, `refBuy`, `lossAtCurrentRef` in
-  `plan.fills`), stops only when that is not 0 (or could not be read), and
-  logs `lossAtRef` with the daily budget left; the contract refuses a fill
-  past the budget (`DailyBudgetExceeded`).
-  Another bidder's fill passes anywhere on the contract's curve,
-  10,000 − `maxFillLossBps` to 10,000 + 200 bp, including a fill below fair
-  with `lossAtRef` > 0 (bounded per fill by the floor and per day by
-  `dailyLossBudgetBps`). A factor off the curve, a fill after the auction's
-  duration, or a loss at the current references booked at or above fair is a fill the contract could
-  not have taken: HALT after it is recorded. If our auction is still open,
-  the run cancels it before it stops, so that no one fills it while the run
-  is stopped; if that cancel fails, the HALT says so — cancel the auction by
-  hand (a re-run also cancels it as left open).
+  charged (scaled per share when the supply changed since the
+  day's first fill): a fill at fair books `lossAtRef` > 0 when the
+  sell leg's reference fell against the buy leg's since the
+  anchors. There the keeper recomputes the loss from
+  the event's `sellTaken` and `buyPaid` at the references at the end of the
+  fill's block (`refSell`, `refBuy`, `lossAtCurrentRef` in `plan.fills`),
+  stops only when that is not 0 (or could not be read, or a reference reads
+  0 there), and logs `lossAtRef` with the daily budget left for a fill made
+  in that run (a fill adopted from the chain is recorded with its
+  `lossAtRef`, without the budget line). A reference of
+  either leg posted later in the same block (the daily mark signs with the
+  keeper key) can make `lossAtCurrentRef` differ from the loss at the references
+  the fill used, so a HALT can come on a fill that was fair: check it by
+  hand as in "Known limits" above before re-running. The contract
+  refuses a fill past the budget (`DailyBudgetExceeded`). Another bidder's
+  fill passes anywhere on the contract's curve, 10,000 − `maxFillLossBps` to
+  10,000 + 200 bp, including a fill below fair (priced no lower than the
+  floor at the current references; its `lossAtRef` is charged to the daily
+  budget). A factor off the curve, a fill after the auction's duration, or a
+  loss at the current references at or above fair (unless a reference moved
+  later in the fill's block, as above) is a fill the contract could not have
+  taken: HALT after it is recorded. If our auction is still
+  open, the run cancels it before it stops, so that no one fills it while
+  the run is stopped; if that cancel fails, the HALT says so — cancel the
+  auction by hand (a re-run also cancels it as left open).
 - **Ours or theirs.** Ours: this run's bidder and keeper, the vault's owner
   and keeper, every fill sender in the plan's `sent` list and every bidder of
   our own fills. Any other address is external.

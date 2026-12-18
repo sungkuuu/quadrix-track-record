@@ -81,9 +81,8 @@
  * once; not zero → re-drain from the live balance at once (a remnant under
  * the plan's $1 trade minimum is filled at the curve's open without waiting
  * — the bidder pays at most 2% over reference on less than $1, no loss at
- * the current references;
- * $1 or more follows the fill policy), then check again — at most five
- * re-drains. Still not zero → the asset is written to plan.finalizePending
+ * the current references; $1 or more follows the fill policy), then check
+ * again — at most five re-drains. Still not zero → the asset is written to plan.finalizePending
  * and the run goes on: the auctions stage, finalize and verify report it as
  * PENDING, not as a failure (redemptions and the record are unaffected; the
  * leg keeps paying out its remnant until a later drain). Each fill also
@@ -1371,7 +1370,7 @@ async function fillRecordFromLog(ctx, v, e, { seq, round, sell, buy, sellAddress
  * On a vault without a day band this is the event's lossAtRef. On a day-band
  * vault the event's lossAtRef is measured at the loss anchors (yesterday's
  * start prices) and is what the daily budget is charged: a fill at or above
- * fair at the current references books a lossAtRef > 0 there whenever the
+ * fair at the current references books a lossAtRef > 0 there when the
  * sell leg's reference fell against the buy leg's since the anchors. Whether
  * OUR fill was fair is this value. Pure; exported for tests.
  */
@@ -1381,16 +1380,22 @@ export function lossAtCurrentRef(sellTaken, buyPaid, pSell, pBuy) {
   return inn >= out ? 0n : out - inn;
 }
 
-/** Day-band vault: the references both legs held at the fill's block, and
- *  the fill's loss at them, written into `rec` (refSell, refBuy,
- *  lossAtCurrentRef). Only the keeper posts a reference, and it re-posts the
- *  same values around a fill, so these are the references the fill was
- *  priced at. */
+/** Day-band vault: the references both legs held at the end of the fill's
+ *  block, and the fill's loss at them, written into `rec` (refSell, refBuy,
+ *  lossAtCurrentRef). These are the references the fill was priced at unless
+ *  one changed later in the same block: a post by the keeper key (the
+ *  auctions stage re-posts the same values around a fill, but the daily mark
+ *  signs with the same key and moves them) or finalizeRemoval, which anyone
+ *  may call and which deletes the removed asset's reference. A reference
+ *  that reads 0 is not a price (the contract refuses a fill at a zero
+ *  reference): it throws, and the caller records the loss as unknown. */
 async function addCurrentRefLoss(ctx, rec, sellAddress, buyAddress, blockNumber) {
   const [pSell, pBuy] = await Promise.all([
     readNow(ctx, `${rec.sell} reference at block ${blockNumber}`, { address: ctx.plan.vault, abi: VAULT_ABI, functionName: 'refPrice', args: [getAddress(sellAddress)] }, blockNumber),
     readNow(ctx, `${rec.buy} reference at block ${blockNumber}`, { address: ctx.plan.vault, abi: VAULT_ABI, functionName: 'refPrice', args: [getAddress(buyAddress)] }, blockNumber),
   ]);
+  const zero = [[rec.sell, pSell], [rec.buy, pBuy]].filter(([, p]) => p === 0n).map(([s]) => s);
+  if (zero.length) throw new Error(`the reference of ${zero.join(' and ')} reads 0 at block ${blockNumber} (deleted after the fill, e.g. by finalizeRemoval) — not the price the fill used`);
   rec.refSell = pSell.toString();
   rec.refBuy = pBuy.toString();
   rec.lossAtCurrentRef = lossAtCurrentRef(rec.sellTaken, rec.buyPaid, pSell, pBuy).toString();
@@ -1432,7 +1437,7 @@ async function logLossBudget(ctx, blockNumber) {
 export function fillHalt(rec, { v, o, planned, duration = null, dayBand = false }) {
   const f = rec.factorBps;
   const atRef = dayBand ? rec.lossAtCurrentRef : rec.lossAtRef;
-  const atRefName = dayBand ? 'a loss at the current references' : 'lossAtRef';
+  const byHand = 'check it by hand (sellTaken × refPrice(sell) ≤ buyPaid × refPrice(buy) at the fill\'s block) before re-running';
   if (rec.external) {
     const lo = 10_000 - Number(v.maxFillLossBps);
     const hi = 10_000 + Number(v.premiumBps);
@@ -1440,11 +1445,18 @@ export function fillHalt(rec, { v, o, planned, duration = null, dayBand = false 
     // The curve's integer step lets a few seconds past the end still compute
     // to the floor; the contract reverts AuctionExpired there.
     if (rec.elapsed < 0 || (duration != null && rec.elapsed > Number(duration))) return `HALT: external fill ${rec.fillTx} by ${rec.bidder} (auction ${rec.auctionId}) at ${rec.elapsed} s of a ${duration} s auction, off the contract's curve — the contract could not have taken it; check the auction and this fill by hand before re-running`;
-    if (f >= 10_000 && (atRef == null || big(atRef) !== 0n)) return `HALT: external fill ${rec.fillTx} by ${rec.bidder} (auction ${rec.auctionId}) booked ${atRefName} ${atRef ?? 'unknown'} at factor ${f} — at or above fair the contract books no loss${dayBand ? ' at the current references' : ''}`;
+    if (f >= 10_000 && (atRef == null || big(atRef) !== 0n)) {
+      const who = `HALT: external fill ${rec.fillTx} by ${rec.bidder} (auction ${rec.auctionId})`;
+      if (!dayBand) return `${who} booked lossAtRef ${atRef ?? 'unknown'} at factor ${f} — at or above fair the contract books no loss`;
+      if (atRef == null) return `${who} at factor ${f} is recorded, but its loss at the current references is unknown — ${byHand}`;
+      return `${who} at factor ${f} has a loss at the current references of ${atRef} — at or above fair a fill loses nothing at the current references`;
+    }
     return null;
   }
   if (o.fill === 'natural') return null;
-  if (atRef == null || big(atRef) !== 0n) return `HALT: adopted fill ${rec.fillTx} booked ${atRefName} ${atRef ?? 'unknown'} under the ${o.fill} policy`;
+  if (!dayBand && (atRef == null || big(atRef) !== 0n)) return `HALT: adopted fill ${rec.fillTx} booked lossAtRef ${atRef ?? 'unknown'} under the ${o.fill} policy`;
+  if (dayBand && atRef == null) return `HALT: adopted fill ${rec.fillTx} is recorded, but its loss at the current references is unknown — ${byHand}`;
+  if (dayBand && big(atRef) !== 0n) return `HALT: adopted fill ${rec.fillTx} has a loss at the current references of ${atRef} under the ${o.fill} policy`;
   if (planned && o.fill === 'fair' && (f < 10_000 || f > 10_000 + o.fairWindowBps)) return `HALT: adopted fill ${rec.fillTx} landed at factor ${f}, outside [10000, ${10_000 + o.fairWindowBps}]`;
   return null;
 }
@@ -1738,8 +1750,8 @@ export async function runTrade(ctx, v, t, round, attemptNo = 1) {
     }
     if (policy !== 'natural') {
       if (dayBand) {
-        if (rec.lossAtCurrentRef == null) throw new Error(`HALT: fill ${filled.hash} is recorded, but the references at block ${filled.receipt.blockNumber} could not be read, so its loss at the current references is unknown — check it by hand (sellTaken × refPrice(sell) ≤ buyPaid × refPrice(buy)) before re-running`);
-        if (big(rec.lossAtCurrentRef) !== 0n) throw new Error(`HALT: fill ${filled.hash} booked a loss at the current references of ${rec.lossAtCurrentRef} under the ${policy} policy`);
+        if (rec.lossAtCurrentRef == null) throw new Error(`HALT: fill ${filled.hash} is recorded, but the references at block ${filled.receipt.blockNumber} could not be read (or one read 0), so its loss at the current references is unknown — check it by hand (sellTaken × refPrice(sell) ≤ buyPaid × refPrice(buy)) before re-running`);
+        if (big(rec.lossAtCurrentRef) !== 0n) throw new Error(`HALT: fill ${filled.hash} has a loss at the current references of ${rec.lossAtCurrentRef} under the ${policy} policy`);
       } else if (ev.lossAtRef !== 0n) throw new Error(`HALT: fill ${filled.hash} booked lossAtRef ${ev.lossAtRef} under the ${policy} policy`);
       if (policy === 'fair' && factor == null) throw new Error(`HALT: fill ${filled.hash} is recorded, but the time of block ${filled.receipt.blockNumber} could not be read, so its factor is unknown — check the block's time against auction ${id}'s fair window by hand before re-running`);
       if (policy === 'fair' && (factor < 10_000 || factor > 10_000 + o.fairWindowBps)) throw new Error(`HALT: fill ${filled.hash} landed at factor ${factor}, outside [10000, ${10_000 + o.fairWindowBps}]`);
@@ -2113,10 +2125,22 @@ export function lossAnchorOk(anchor, prev, today) {
 }
 
 /** Whether the plan's vault is a day-band vault (loss anchors: fills need two
- *  UTC days of posts first). Read from its code once. */
+ *  UTC days of posts first). Read from its code once. An empty eth_getCode
+ *  answer (a lagging node) is asked again like any other read, and is never
+ *  taken as "no day band": still empty after the read bound → REFUSED. */
 async function isDayBandVault(ctx) {
   if (ctx.dayBand != null) return ctx.dayBand;
-  ctx.dayBand = dayBandShape(await ctx.pc.getCode({ address: ctx.plan.vault }));
+  let code;
+  try {
+    ({ value: code } = await retryRead(async () => {
+      const c = await ctx.pc.getCode({ address: ctx.plan.vault });
+      if (!c || c === '0x') throw new Error('eth_getCode answered empty');
+      return c;
+    }, { what: `code at the vault ${ctx.plan.vault}` }));
+  } catch (e) {
+    throw new Refused(`the vault ${ctx.plan.vault} has no code on this read (${fmtErr(e)}) — cannot tell whether it is a day-band vault; refusing rather than guessing`);
+  }
+  ctx.dayBand = dayBandShape(code);
   return ctx.dayBand;
 }
 
