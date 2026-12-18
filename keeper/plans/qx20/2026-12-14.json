@@ -1025,7 +1025,31 @@
     "priced-adds vault: the announcement commits each add's first reference: announceTuple.addRefPrices[i] = that add's firstRefPrice (source A of this plan's date at the mock's decimals; the two-source gate applies at the announcement); adds and removes are listed in ascending address order",
     "The vault lags the index by REGISTRY_DELAY (7 days) at every registry change; the record does not wait. Publish the tracking difference."
   ],
-  "announce": null,
+  "announce": {
+    "txHash": "0x523b51621ef23ff7e7ad63b490dfafa08a2b2906b141f01d20d2f11ff44323cc",
+    "block": "44226621",
+    "at": "2026-12-18T05:28:57.000Z",
+    "eta": "1798176537",
+    "etaIso": "2026-12-25T05:28:57.000Z",
+    "pendingHash": "0x50d28397b61658a6607d110554ec23e78a77565f08a7f407d03a2eb3a25c0ad4",
+    "tuple": {
+      "adds": [
+        "0x405138C328445c84B17530D87c37De856984A3A6"
+      ],
+      "addRefPrices": [
+        "3958000000"
+      ],
+      "removes": [
+        "0x643F0b8b6D3F1543D622ab265d23d2647f0CC02A"
+      ],
+      "decisionSha256": "0x10a42c2851b383ad3e91c3f8637b0865cbcfabc9694c0ca16245e44c9832a350"
+    },
+    "decisionId": "2026-12-14-qx20-basket-reconstitution",
+    "signer": "0x8c23D05Ea268a9c183Ee033Cf07cFEc38d0f7902",
+    "via": "0xC387f483A4a38C58c746b476340Be7F52b69090A",
+    "adopted": true,
+    "note": "adopted from the chain by a later run: tx 0x523b51621ef23ff7e7ad63b490dfafa08a2b2906b141f01d20d2f11ff44323cc (block 44226621, from the RegistryChangeAnnounced log); sent through the owner contract 0xC387f483A4a38C58c746b476340Be7F52b69090A, executed by 0x8c23D05Ea268a9c183Ee033Cf07cFEc38d0f7902"
+  },
   "execute": null,
   "firstPrices": [],
   "fills": [],
