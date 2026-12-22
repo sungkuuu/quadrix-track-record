@@ -139,6 +139,10 @@
       "SUI": {
         "address": "0xb6ea7403356ec41526d52e9c9051725930278464",
         "decimals": 8
+      },
+      "LTC": {
+        "address": "0x405138c328445c84b17530d87c37de856984a3a6",
+        "decimals": 10
       }
     }
   }
