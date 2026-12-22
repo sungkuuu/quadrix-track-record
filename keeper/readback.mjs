@@ -12,7 +12,8 @@
  *   - at `latest`, the state from BEFORE the transaction — a stale answer
  *     that looks exactly like a real one.
  *
- * Two rules remove all three (keeper/basket-recon.mjs, keeper/set-bidder.mjs):
+ * Two rules remove all three (keeper/basket-recon.mjs, keeper/set-bidder.mjs,
+ * keeper/basket-mark.mjs):
  *   1. A read after a write names its block: either the receipt's own block
  *      (exact — what the transaction did), or `blockAtLeast(pc, floor)`: the
  *      newest block number the RPC reports, raised to `floor`, the highest

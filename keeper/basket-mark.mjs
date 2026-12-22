@@ -54,12 +54,31 @@
  * stay ≤ 14.9% (the ±15% per-post band), and the day's posts go out as ONE
  * setRefPrices transaction per step round (normally one: all assets in one
  * tx). A deployed vault (no day band) keeps one setRefPrice per step.
- * A refused reference post (simulation or mined revert) no longer stops the
- * run: that asset is left for the day, logged REFUSED, and the run goes on
- * with the next asset; only at the very end (after part (c)) does the run
- * throw, naming every refused post, so the failure is still seen. On the batched path a
- * refused batch is retried asset by asset, so one bad asset cannot keep the
- * others unposted.
+ * A refused reference post (a simulation that reverts or that the node never
+ * answers, a failed send, a mined revert) does not stop the run: that asset is
+ * left for the day, logged REFUSED, and the run goes on with the next asset;
+ * only at the very end (after part (c)) does the run throw, naming every
+ * refused post, so the failure is still seen. On the batched path a refused
+ * batch is retried asset by asset, so one bad asset cannot keep the others
+ * unposted.
+ *
+ * Reads after a write (2026-12-22): right after GIWA's public RPC has returned
+ * a receipt, it can still answer `latest` from the state before that
+ * transaction. On 2026-12-21 the simulation of a reference's second step
+ * was refused as NavMoveTooLarge although the step was inside the band of the
+ * reference on the chain; against the reference from before the first step it
+ * is outside the band. So after the call's first receipt, every read of
+ * contract state, code or chain time and every simulation here names a block
+ * at or above the highest receipt block seen (keeper/readback.mjs). Within
+ * that module's bound, a read is repeated while it fails and a simulation only
+ * while the node lacks the block; a revert is a refusal at once. A simulation
+ * still without an answer at the bound is a refusal too, with the reason "the
+ * node did not catch up", and later simulations get one try until one of them
+ * succeeds; a read without an answer stops the run. Before the first
+ * receipt, and so in a dry run or without a key, each is made once, at
+ * `latest` — except the read of the vault's code, which is repeated within the
+ * bound there too: an empty answer is never taken as "no day band", and if no
+ * code comes the run stops.
  *
  * Every chain write is skipped — with a line saying so — when KEEPER_PK is
  * absent, when the run is a dry run, or when basket.vault is null.
@@ -71,6 +90,7 @@ import path from 'node:path';
 import { createWalletClient, createPublicClient, http, defineChain, parseAbi, getAddress, toFunctionSelector } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { sendNonceSafe } from './nonce-race.mjs';
+import { retryRead, blockAtLeast, notYetReason, ReadTimeout } from './readback.mjs';
 
 /** Strictly inside the contract's NAV_BAND_BPS (1,500): 14.9%. */
 export const STEP_BPS = 1_490n;
@@ -222,6 +242,7 @@ export function stepRounds(plans) {
 
 /** Short reason from a viem error (the decoded custom error when there is one). */
 function why(e) {
+  if (e instanceof ReadTimeout) return `the node did not catch up — ${e.message}`;
   let c = e;
   for (let i = 0; c && i < 8; i++) {
     if (c.data?.errorName) return c.data.errorName;
@@ -290,13 +311,67 @@ const POST_GAS = 120_000n;
 
 /** waitForTransactionReceipt resolves on a reverted receipt too. A reverted
  *  post must stop the run — the next band step would be computed from a state
- *  the chain never reached. */
-async function requireMined(publicClient, hash, what) {
-  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+ *  the chain never reached. Either receipt raises `chain.floor`, the block
+ *  every later read and simulation of the call is made at or above. */
+async function requireMined(chain, hash, what) {
+  const receipt = await chain.publicClient.waitForTransactionReceipt({ hash });
+  if (receipt.blockNumber > chain.floor) chain.floor = receipt.blockNumber;
   if (receipt.status !== 'success') {
     throw new Error(`${what} reverted on chain (tx ${hash}, block ${receipt.blockNumber}, gasUsed ${receipt.gasUsed})`);
   }
   return receipt;
+}
+
+/** Where a read is made: `latest` before the call's first receipt, then a
+ *  block ≥ chain.floor. Spread into the read's parameters. */
+const blockNow = async (chain) => (chain.floor === 0n ? {} : { blockNumber: await blockAtLeast(chain.publicClient, chain.floor) });
+const whereNow = (chain) => (chain.floor === 0n ? 'at latest' : `at a block ≥ ${chain.floor}`);
+
+/** `readOnce(at)` once before the first receipt; after it, repeated while it
+ *  fails (basket-recon.mjs readAt). */
+async function readAfter(chain, what, readOnce) {
+  if (chain.floor === 0n) return readOnce({});
+  return (await retryRead(async () => readOnce(await blockNow(chain)), { what: `${what} ${whereNow(chain)}` })).value;
+}
+const readContract = (chain, params) => readAfter(chain, params.functionName, (at) => chain.publicClient.readContract({ ...params, ...at }));
+
+/** The vault's code, repeated while the read fails or answers empty, before
+ *  the first receipt as well: an empty answer must not be taken as "no day
+ *  band" (basket-recon.mjs isDayBandVault). */
+async function readCode(chain, address) {
+  return (await retryRead(async () => {
+    const code = await chain.publicClient.getCode({ address, ...await blockNow(chain) });
+    if (!code || code === '0x') throw new Error('eth_getCode answered empty');
+    return code;
+  }, { what: `code at the vault ${address} ${whereNow(chain)}` })).value;
+}
+
+/** A simulation, at the same blocks as readAfter, repeated only while the node
+ *  lacks the block: a revert is final. The node can answer eth_call at a block
+ *  it lacks with null, which viem reads as success for a function that returns
+ *  nothing; eth_estimateGas errors there, so it confirms that the call ran
+ *  (basket-recon.mjs simulate). `params.account` is the bare address: given a
+ *  local account, viem's estimate first makes requests that name no block.
+ *  Once one simulation has waited out the bound, later ones get one try until
+ *  one of them succeeds. */
+async function simulate(chain, params) {
+  const pc = chain.publicClient;
+  if (chain.floor === 0n) return void await pc.simulateContract(params);
+  try {
+    await retryRead(async () => {
+      const at = await blockNow(chain);
+      await pc.simulateContract({ ...params, ...at });
+      await pc.estimateContractGas({ ...params, ...at });
+    }, {
+      what: `simulation of ${params.functionName} ${whereNow(chain)}`,
+      retryIf: (e) => notYetReason(e) != null,
+      ...(chain.stalled ? { waitMs: 0 } : {}),
+    });
+    chain.stalled = false;
+  } catch (e) {
+    if (e instanceof ReadTimeout) chain.stalled = true;
+    throw e;
+  }
 }
 
 // sendNonceSafe: keeper/nonce-race.mjs (a nonce race is "nonce" or "replacement
@@ -323,6 +398,8 @@ export async function markBasket(args) {
   else if (dryRun) log(index, 'dry run — computing every mark, posting none');
 
   const publicClient = injected?.publicClient ?? createPublicClient({ chain: giwaSepolia, transport: http() });
+  // floor: the highest receipt block this call has seen; stalled: a simulation waited out the read bound and none has succeeded since.
+  const chain = { publicClient, floor: 0n, stalled: false };
   const wallet = !canWrite
     ? null
     : injected?.wallet ?? createWalletClient({ account: privateKeyToAccount(pk), chain: giwaSepolia, transport: http() });
@@ -332,7 +409,7 @@ export async function markBasket(args) {
 
   // ---------------------------------------------------------------- (a) NAV
   const targetNav = toNav(level, navBase);
-  const currentNav = await publicClient.readContract({ address: vault, abi: VAULT_ABI, functionName: 'navPerShare' });
+  const currentNav = await readContract(chain, { address: vault, abi: VAULT_ABI, functionName: 'navPerShare' });
   const navSteps = stepsTo(currentNav, targetNav);
   log(index, `nav: onchain ${fmt6(currentNav)} → target ${fmt6(targetNav)} (level ${level} / navBase ${navBase}); ${navSteps.length} step(s)`);
   for (const step of navSteps) {
@@ -341,7 +418,7 @@ export async function markBasket(args) {
       continue;
     }
     const hash = await sendNonceSafe(() => wallet.writeContract({ address: vault, abi: VAULT_ABI, functionName: 'setNav', args: [step], gas: POST_GAS }));
-    await requireMined(publicClient, hash, `setNav(${step})`);
+    await requireMined(chain, hash, `setNav(${step})`);
     posted.nav.push({ nav: step.toString(), txHash: hash });
     log(index, `  setNav(${step}) [${fmt6(step)}] tx=${hash}`);
   }
@@ -352,10 +429,10 @@ export async function markBasket(args) {
   // listed in the rulebook until its executeRegistryChange, and from a
   // finalizeRemoval until the rulebook drops the name. Only the overlap is
   // marked; everything else gets a line. Read once, before any refPrice post.
-  const registryCount = Number(await publicClient.readContract({ address: vault, abi: VAULT_ABI, functionName: 'assetCount' }));
+  const registryCount = Number(await readContract(chain, { address: vault, abi: VAULT_ABI, functionName: 'assetCount' }));
   const onChain = new Set();
   for (let i = 0; i < registryCount; i++) {
-    onChain.add(getAddress(await publicClient.readContract({ address: vault, abi: VAULT_ABI, functionName: 'assets', args: [BigInt(i)] })));
+    onChain.add(getAddress(await readContract(chain, { address: vault, abi: VAULT_ABI, functionName: 'assets', args: [BigInt(i)] })));
   }
   const registered = assets.filter((a) => onChain.has(a.address));
   const unregistered = assets.filter((a) => !onChain.has(a.address));
@@ -372,11 +449,11 @@ export async function markBasket(args) {
   // The vault's shape: a day-band vault (source of 2026-11-28) bands every
   // post against the day's anchor and takes the day's posts in one
   // setRefPrices; a deployed vault does neither.
-  const banded = dayBandShape(await publicClient.getCode({ address: vault }));
-  const bandBps = banded ? await publicClient.readContract({ address: vault, abi: DAY_BAND_ABI, functionName: 'refDayBandBps' }) : null;
+  const banded = dayBandShape(await readCode(chain, vault));
+  const bandBps = banded ? await readContract(chain, { address: vault, abi: DAY_BAND_ABI, functionName: 'refDayBandBps' }) : null;
   // The contract's UTC day is block.timestamp / 1 day — the chain's clock,
   // not this machine's (a rehearsal fork may be time-shifted).
-  const today = banded ? (await publicClient.getBlock({ blockTag: 'latest' })).timestamp / 86_400n : null;
+  const today = banded ? (await readAfter(chain, 'chain time', (at) => publicClient.getBlock(at))).timestamp / 86_400n : null;
   if (banded) log(index, `ref: day-band vault — refDayBandBps ${bandBps} (${Number(bandBps) / 100}%), UTC day ${today}; steps ≤ ${Number(STEP_BPS) / 100}% toward the target clamped to the band; the day's posts in one setRefPrices`);
 
   const plans = []; // [{ symbol, address, target, steps }]
@@ -388,9 +465,9 @@ export async function markBasket(args) {
     }
     let decimals = a.decimals;
     if (decimals == null) {
-      decimals = Number(await publicClient.readContract({ address: a.address, abi: ERC20_ABI, functionName: 'decimals' }));
+      decimals = Number(await readContract(chain, { address: a.address, abi: ERC20_ABI, functionName: 'decimals' }));
     }
-    const current = await publicClient.readContract({ address: vault, abi: VAULT_ABI, functionName: 'refPrice', args: [a.address] });
+    const current = await readContract(chain, { address: vault, abi: VAULT_ABI, functionName: 'refPrice', args: [a.address] });
     if (current === 0n) {
       // FIRST post on a newly registered asset: band-free, so nothing on chain
       // bounds it. Same gate as keeper/basket-recon.mjs first-prices — the
@@ -400,7 +477,7 @@ export async function markBasket(args) {
       // fails closed (PriceUnset) until it is posted; exits are unaffected.
       // (A day-band vault commits every asset's first price at admission, so
       // its references are never 0.)
-      const onchainDecimals = a.decimals == null ? decimals : Number(await publicClient.readContract({ address: a.address, abi: ERC20_ABI, functionName: 'decimals' }));
+      const onchainDecimals = a.decimals == null ? decimals : Number(await readContract(chain, { address: a.address, abi: ERC20_ABI, functionName: 'decimals' }));
       if (onchainDecimals !== decimals) {
         log(index, `ref ${a.symbol}: FIRST POST SKIPPED — reference unset on chain; the rulebook says ${decimals} decimals but ${a.address} reports ${onchainDecimals}; a first price sized to the wrong decimals is off by 10× per decimal. Fix basket.assets.${a.symbol}.decimals (or let keeper/basket-recon.mjs first-prices post it from the plan)`);
         continue;
@@ -422,7 +499,7 @@ export async function markBasket(args) {
     let goal = target;
     let note = '';
     if (banded && current !== 0n) {
-      const anchorRec = await publicClient.readContract({ address: vault, abi: DAY_BAND_ABI, functionName: 'refAnchor', args: [a.address] });
+      const anchorRec = await readContract(chain, { address: vault, abi: DAY_BAND_ABI, functionName: 'refAnchor', args: [a.address] });
       const anchor = todaysAnchor(anchorRec, current, today);
       goal = clampToDayBand(target, anchor, bandBps);
       if (goal !== target) {
@@ -456,7 +533,7 @@ export async function markBasket(args) {
       return true;
     }
     try {
-      await publicClient.simulateContract({ account: wallet.account, address: vault, abi: VAULT_ABI, functionName: 'setRefPrice', args: [p.address, price] });
+      await simulate(chain, { account: wallet.account.address, address: vault, abi: VAULT_ABI, functionName: 'setRefPrice', args: [p.address, price] });
     } catch (e) {
       refuse(p, price, `simulation: ${why(e)}`);
       return false;
@@ -464,7 +541,7 @@ export async function markBasket(args) {
     let hash;
     try {
       hash = await sendNonceSafe(() => wallet.writeContract({ address: vault, abi: VAULT_ABI, functionName: 'setRefPrice', args: [p.address, price], gas: POST_GAS }));
-      await requireMined(publicClient, hash, `setRefPrice(${p.symbol}, ${price})`);
+      await requireMined(chain, hash, `setRefPrice(${p.symbol}, ${price})`);
     } catch (e) {
       refuse(p, price, why(e));
       return false;
@@ -496,11 +573,11 @@ export async function markBasket(args) {
       let ok = false;
       let reason = '';
       try {
-        await publicClient.simulateContract({ account: wallet.account, address: vault, abi: DAY_BAND_ABI, functionName: 'setRefPrices', args: [addrs, px] });
+        await simulate(chain, { account: wallet.account.address, address: vault, abi: DAY_BAND_ABI, functionName: 'setRefPrices', args: [addrs, px] });
         const hash = await sendNonceSafe(() => wallet.writeContract({
           address: vault, abi: DAY_BAND_ABI, functionName: 'setRefPrices', args: [addrs, px], gas: 100_000n + 100_000n * BigInt(live.length),
         }));
-        await requireMined(publicClient, hash, label);
+        await requireMined(chain, hash, label);
         for (const p of live) (posted.ref[p.symbol] ??= []).push({ price: p.price.toString(), txHash: hash });
         log(index, `  ${label} tx=${hash}: ${live.map((p) => `${p.symbol}=${p.price}`).join(', ')}`);
         ok = true;
@@ -529,7 +606,7 @@ export async function markBasket(args) {
   const draining = [];
   for (const a of registered) {
     if (memberSet.has(a.symbol)) continue;
-    const executed = await publicClient.readContract({ address: vault, abi: VAULT_ABI, functionName: 'inRemoval', args: [a.address] });
+    const executed = await readContract(chain, { address: vault, abi: VAULT_ABI, functionName: 'inRemoval', args: [a.address] });
     (executed ? draining : removes).push(a.symbol);
   }
   if (draining.length) {
