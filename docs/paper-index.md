@@ -46,7 +46,8 @@ and carry the target in `weight`.
 | `keeper/rulebooks/qai.json` | Same, for qAI, mirroring `quadrix/docs/methodology/qai.md` (a draft). Carries the disclosure table — bucket, origin chain, holdability per symbol — copied from `docs/research/ai/ai-bucket-map.csv` joined to `ai-universe.csv`. `inception: null` — not in force. |
 | `keeper/rulebooks/qai-exclusions.json` | qAI's named §3 exclusions with the reason for each: stablecoin / wrapped / staking-and-subnet-derivative / memecoin tag rules, plus the named symbols (SN0 and the `SN<n>` subnet pattern, and the superseded listings RNDR and AGIX). |
 | `keeper/rulebooks/triens.json` | Same, for Triens: three sleeves (BTC 30 / working capital 40 / Quality 30), the Quality screen including the issuance gate, the empty-seat rule. `inception: null` — not in force. |
-| `keeper/working-capital.mjs` | The working-capital proxy: FRED DTB3 fetch, parse, carry-forward and daily accrual. |
+| `keeper/working-capital.mjs` | The working-capital proxy: the FRED DTB3 series (a live read or a saved copy), parse, carry-forward and daily accrual. |
+| `keeper/wc-snapshot/fred-dtb3.json` | The committed copy of FRED DTB3, refreshed from a live read; used when no live read works. |
 | `keeper/rulebooks/qrev-protocol-map.json` | The manual protocol-slug → symbol table qREV's rulebook requires (§1: "automatic name-matching is not used"). Copied verbatim from the site repo's `docs/research/qrev/hr-protocols.json`, 2026-09-15 snapshot. |
 | `keeper/supply/registry.json`, `keeper/supply/supply-weekly.json`, `keeper/supply/supply-current.json`, `keeper/supply/README.md` | The on-chain token-supply registry qREV's issuance calculation reads, plus its own README describing how it was built and its known gaps. Copied verbatim from the site repo's `docs/research/qrev/supply/`, 2026-09-15 snapshot. |
 | `keeper/paper-index.mjs` | The keeper itself. `node keeper/paper-index.mjs --index qrev\|qdefi\|barbell\|triens\|qx20 [--dry-run] [--anchor]`. |
@@ -313,8 +314,17 @@ unitValue *= (1 + DTB3/100) ** (1/365)      once per calendar day
 ```
 
 with FRED's last published print carried forward on days FRED does not publish
-(weekends, holidays, and its two-to-three-day lag). Source: FRED `DTB3`, daily
-CSV, cached under `keeper/cache/`. Every record line carries
+(weekends, holidays, and its two-to-three-day lag). Source: FRED `DTB3`, read
+as the graph CSV and cached under `keeper/cache/`. When no live read works, the
+run uses the most recent copy of the same series —
+`keeper/wc-snapshot/fred-dtb3.json`, or a local cache file whose last print is
+as late or later. A day the copy holds a print for uses that print; a day after
+the copy's last print carries that last print forward. A record run names the
+copy in `sources.workingCapital.source`, writes its line as on any day, and
+then fails its step so the outage is seen; the interest of such a day is not
+recomputed later. The carry-forward looks back at most 30 days (`rateOn`), so a
+run that would accrue a day further than that from the copy's last print stops
+and writes no line. There is no second source. Every record line carries
 `wcProxy: "DTB3"`, and the sleeve block carries the rate used, the date it was
 published, the accrued unit value and how many days were accrued.
 

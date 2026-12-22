@@ -260,13 +260,15 @@ jobs:
           # keeper/pending-registry-{index}.json on a reconstitution day) and
           # reconstitution plans (keeper/plans/), and the last-known-good
           # CoinGecko snapshot (keeper/cg-snapshot/, refreshed on a live pull,
-          # read when CoinGecko is unreachable). Absent on most days, so each
-          # is staged on its own: one pathspec that matches nothing makes the
-          # `git add` above stage nothing at all. Never fatal — the records
-          # above must still be committed.
+          # read when CoinGecko is unreachable), and the committed copy of FRED
+          # DTB3 (keeper/wc-snapshot/, refreshed on a live read, read when no
+          # live read works). Some of these are absent on most days, and one
+          # pathspec that matches nothing makes the `git add` above stage
+          # nothing at all, so each is staged on its own. Never fatal — the
+          # records above must still be committed.
           # The leverage series (keeper/leverage-index.mjs) are absent until
           # their inception lines, so they are staged the same way.
-          for f in keeper/pending-registry-*.json keeper/plans keeper/cg-snapshot \
+          for f in keeper/pending-registry-*.json keeper/plans keeper/cg-snapshot keeper/wc-snapshot \
                    trackrecord/record-qbtc2x.jsonl trackrecord/anchors-qbtc2x.jsonl keeper/marks-qbtc2x.jsonl \
                    trackrecord/record-qeth2x.jsonl trackrecord/anchors-qeth2x.jsonl keeper/marks-qeth2x.jsonl \
                    trackrecord/record-qeth15.jsonl trackrecord/anchors-qeth15.jsonl keeper/marks-qeth15.jsonl \
@@ -348,6 +350,7 @@ jobs:
           {
             echo "The paper-index run failed. A missed day is simply absent from"
             echo "record-{qrev,qdefi,barbell,triens,qai}.jsonl — it is never backfilled."
+            echo 'A leg whose log below says "WAS written" did write its line.'
             echo "qBTC2X, qETH2X, qETH1.5X and qVOL write a missed day late, from that day's bars."
             echo
             echo "- run: $RUN_URL"

@@ -103,6 +103,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
 const CACHE_DIR = path.join(HERE, 'cache');
 const DRYRUN_DIR = path.join(HERE, 'dryrun');
+/** The committed copy of FRED DTB3 (keeper/working-capital.mjs). */
+const WC_SNAPSHOT_DIR = path.join(HERE, 'wc-snapshot');
 const TRACKRECORD_DIR = path.join(ROOT, 'trackrecord');
 
 fs.mkdirSync(CACHE_DIR, { recursive: true });
@@ -2201,7 +2203,23 @@ async function runSleeveIndex() {
   applyTestDrop(priceNow);
 
   // ---------------------------------------------- working-capital accrual
-  const { series: dtb3, source: wcSource } = await loadDTB3({ cacheDir: CACHE_DIR, dateKey: dateStr });
+  const { series: dtb3, source: wcSource, degraded: wcDegraded, notes: wcNotes } = await loadDTB3({
+    cacheDir: CACHE_DIR,
+    dateKey: dateStr,
+    snapshotDir: WC_SNAPSHOT_DIR,
+    writeSnapshot: !DRY_RUN, // the snapshot is tracked
+  });
+  for (const note of wcNotes) {
+    console.warn(`  ${note}`);
+    if (process.env.GITHUB_ACTIONS === 'true') console.log(`::warning title=${RULEBOOK.ticker} working-capital rate::${note}`);
+  }
+  // Said here as well as at the end (reportWcDegraded): a later step can throw.
+  if (wcDegraded && process.env.GITHUB_ACTIONS === 'true') {
+    console.log(
+      `::warning title=${RULEBOOK.ticker} working-capital rate::FRED DTB3 not read (${wcDegraded.reasons.join('; ')}) — ` +
+        `this run uses the saved copy ${wcDegraded.copy}, last print ${wcDegraded.lastPrint}`
+    );
+  }
   const wcPrev = state?.sleeves?.workingCapital ?? null;
   const wcUnitValuePrev = wcPrev?.unitValue ?? 1;
   const { factor: wcFactor, days: wcDays } = accrue(dtb3, wcPrev?.lastAccrual ?? dateStr, dateStr);
@@ -2501,6 +2519,42 @@ async function runSleeveIndex() {
       date: dateStr,
     })
   );
+
+  if (wcDegraded) reportWcDegraded(record, wcDegraded);
+}
+
+/** The closing notice of a sleeve run whose working-capital rate came from a
+ *  saved copy because no live read of FRED DTB3 worked
+ *  (keeper/working-capital.mjs). The line, the state, the anchor step and the
+ *  marks have run as on any day; this only says so and, on a live run, exits 1
+ *  so the failure alert opens. A dry run gets its notice as a warning and
+ *  keeps its exit code. Not reached when an earlier step throws: a run whose
+ *  anchor step fails exits 1 with the anchor error, and what its log says of
+ *  the copy is the warning printed when the series was loaded. */
+function reportWcDegraded(record, { copy, lastPrint, reasons }) {
+  const anchored = fs.existsSync(ANCHORS_PATH) && fs.readFileSync(ANCHORS_PATH, 'utf8').includes(`"headHash":"${record.hash}"`);
+  const line =
+    (DRY_RUN
+      ? `${RULEBOOK.ticker} dry run: line #${record.seq} (${record.date}) went to keeper/dryrun/ only, not to the record. `
+      : `${RULEBOOK.ticker} record #${record.seq} (${record.date}) WAS written and ${anchored ? 'anchored' : 'NOT anchored this run'}. `) +
+    `Its working-capital rate comes from a saved copy of FRED DTB3, ${copy} (last print ${lastPrint}), ` +
+    `because FRED was not read: ${reasons.join('; ')}. ` +
+    (DRY_RUN ? 'A live run would fail its step here on purpose.' : 'This step fails on purpose so that the outage is seen.');
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    try {
+      fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- ${line}\n`);
+    } catch (e) {
+      console.warn(`  could not write the step summary: ${e.message}`);
+    }
+  }
+  const level = DRY_RUN ? 'warning' : 'error';
+  if (process.env.GITHUB_ACTIONS === 'true') console.log(`::${level} title=${RULEBOOK.ticker} working-capital rate from a saved copy::${line}`);
+  if (DRY_RUN) {
+    console.warn(line);
+    return;
+  }
+  console.error(line);
+  process.exitCode = 1;
 }
 
 const giwaSepolia = defineChain({
