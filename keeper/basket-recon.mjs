@@ -1626,21 +1626,43 @@ export async function runTrade(ctx, v, t, round, attemptNo = 1) {
         await call(ctx, { who: 'keeper', to: plan.vault, functionName: 'cancelAuction', args: [id], gas: GAS.openAuction, what: `cancel auction ${id} before the HALT` });
         cancelled = true;
         halts.push(...(await adoptOnly(await auctionState(ctx, id, sell, t.sell))));
+        halts.push(`auction ${id} is cancelled`);
       } catch (e) {
         halts.push(cancelled
           ? `auction ${id} is cancelled, but the fills before the cancel could not be read again (${fmtErr(e)}) — a re-run records them`
           : `auction ${id} could not be cancelled before this stop (${fmtErr(e)}) — it may still be open to other bidders: cancel it by hand`);
       }
     }
-    throw new Error(halts.join('; '));
+    throw Object.assign(new Error(halts.join('; ')), { fillHalts: true });
   };
   // A cancel does not undo a fill mined before it: the auction is read again
   // at a block ≥ the cancel's, and every fill by others is recorded.
+  let cancelled = false;
   const cancelAndAdopt = async (what) => {
     await call(ctx, { who: 'keeper', to: plan.vault, functionName: 'cancelAuction', args: [id], gas: GAS.openAuction, what });
+    cancelled = true;
     const after = await auctionState(ctx, id, sell, t.sell);
     await adoptTo(after);
     return after;
+  };
+  // Before a stop while our auction may be open: read it again, cancel it if
+  // it is open, and record the fills of others. Returns what the stop's
+  // message adds about the auction; never throws, so that the reason for the
+  // stop is what the run ends with.
+  const closeBeforeStop = async (what) => {
+    let st = null;
+    const closed = () => `auction ${id} ${cancelled ? 'is cancelled' : 'was already closed'}`;
+    try {
+      st = await auctionState(ctx, id, sell, t.sell);
+      if (st.open) await cancelAndAdopt(what);
+      else await adoptTo(st);
+      return closed();
+    } catch (e) {
+      if (st && (cancelled || !st.open)) {
+        return e.fillHalts ? `${closed()}; ${e.message}` : `${closed()}, but the fills in it could not be read again (${fmtErr(e)}) — a re-run records them`;
+      }
+      return `auction ${id} could not be cancelled before this stop (${fmtErr(e)}) — treat it as still open to other bidders: cancel it by hand`;
+    }
   };
   // Closed: taken entirely by other bidders (done), else cancelled by another keeper run (stop).
   const whenClosed = async (st, when = 'before ours') => {
@@ -1706,9 +1728,18 @@ export async function runTrade(ctx, v, t, round, attemptNo = 1) {
     try {
       filled = await call(ctx, { who: 'bidder', to: plan.vault, functionName: 'fill', args: [id, take], gas: GAS.fill(v.assetCount), what: `fill #${t.seq} (auction ${id})` });
     } catch (e) {
-      if (!(await lostRace(ctx, e, id, st.remaining))) throw e;
+      if (!(await lostRace(ctx, e, id, st.remaining))) {
+        // The simulation failed (a revert such as DailyBudgetExceeded, or a
+        // node's error: either way the fill was not sent) or the fill was mined
+        // as a revert: ours did not fill, and the auction is cancelled before
+        // the stop. A send that fails or brings no receipt may still be mined,
+        // and a simulation no node ran within the read bound (not a Refused)
+        // says nothing about the chain: both are thrown as they are.
+        if (e instanceof Refused || e?.reverted === true) e.message += `; ${await closeBeforeStop(`cancel auction ${id} (our fill was refused)`)}`;
+        throw e;
+      }
       races++;
-      if (races > MAX_FILL_RACES) throw new Error(`#${t.seq}: another bidder filled auction ${id} between our read and our fill ${races} times in a row (last: ${fmtErr(e)}) — stopping; auction ${id} stays open until a re-run cancels it. A re-run records their fills${round === 1 ? `; round 1 counts #${t.seq} as done,` : ';'} and the residual rounds trade what the bound still needs`);
+      if (races > MAX_FILL_RACES) throw new Error(`#${t.seq}: another bidder filled auction ${id} between our read and our fill ${races} times in a row (last: ${fmtErr(e)}) — stopping; ${await closeBeforeStop(`cancel auction ${id} (other bidders filled first ${races} times)`)}. On a re-run${round === 1 ? ` round 1 counts #${t.seq} as done, and` : ''} the residual rounds trade what the bound still needs`);
       log(`  another bidder filled auction ${id} before our fill landed (${fmtErr(e)}) — reading it again (${races}/${MAX_FILL_RACES})`);
       repostNow = false; // the references were re-posted a moment ago
       attempt--; // not a missed window
@@ -1748,13 +1779,22 @@ export async function runTrade(ctx, v, t, round, attemptNo = 1) {
       log(`  at the current references (${t.sell} ${rec.refSell ?? '?'}, ${t.buy} ${rec.refBuy ?? '?'}): loss ${rec.lossAtCurrentRef ?? 'unknown'}; lossAtRef ${ev.lossAtRef} is at the loss anchors and is charged to the daily budget`);
       await logLossBudget(ctx, filled.receipt.blockNumber);
     }
+    let halt = null;
     if (policy !== 'natural') {
-      if (dayBand) {
-        if (rec.lossAtCurrentRef == null) throw new Error(`HALT: fill ${filled.hash} is recorded, but the references at block ${filled.receipt.blockNumber} could not be read (or one read 0), so its loss at the current references is unknown — check it by hand (sellTaken × refPrice(sell) ≤ buyPaid × refPrice(buy)) before re-running`);
-        if (big(rec.lossAtCurrentRef) !== 0n) throw new Error(`HALT: fill ${filled.hash} has a loss at the current references of ${rec.lossAtCurrentRef} under the ${policy} policy`);
-      } else if (ev.lossAtRef !== 0n) throw new Error(`HALT: fill ${filled.hash} booked lossAtRef ${ev.lossAtRef} under the ${policy} policy`);
-      if (policy === 'fair' && factor == null) throw new Error(`HALT: fill ${filled.hash} is recorded, but the time of block ${filled.receipt.blockNumber} could not be read, so its factor is unknown — check the block's time against auction ${id}'s fair window by hand before re-running`);
-      if (policy === 'fair' && (factor < 10_000 || factor > 10_000 + o.fairWindowBps)) throw new Error(`HALT: fill ${filled.hash} landed at factor ${factor}, outside [10000, ${10_000 + o.fairWindowBps}]`);
+      if (dayBand && rec.lossAtCurrentRef == null) halt = `HALT: fill ${filled.hash} is recorded, but the references at block ${filled.receipt.blockNumber} could not be read (or one read 0), so its loss at the current references is unknown — check it by hand (sellTaken × refPrice(sell) ≤ buyPaid × refPrice(buy)) before re-running`;
+      else if (dayBand && big(rec.lossAtCurrentRef) !== 0n) halt = `HALT: fill ${filled.hash} has a loss at the current references of ${rec.lossAtCurrentRef} under the ${policy} policy`;
+      else if (!dayBand && ev.lossAtRef !== 0n) halt = `HALT: fill ${filled.hash} booked lossAtRef ${ev.lossAtRef} under the ${policy} policy`;
+      else if (policy === 'fair' && factor == null) halt = `HALT: fill ${filled.hash} is recorded, but the time of block ${filled.receipt.blockNumber} could not be read, so its factor is unknown — check the block's time against auction ${id}'s fair window by hand before re-running`;
+      else if (policy === 'fair' && (factor < 10_000 || factor > 10_000 + o.fairWindowBps)) halt = `HALT: fill ${filled.hash} landed at factor ${factor}, outside [10000, ${10_000 + o.fairWindowBps}]`;
+    }
+    if (halt) {
+      // The fill is recorded. An unfilled rest is cancelled before the stop
+      // (a fill of all that was left closed the auction); nothing is finalized.
+      if (take !== st.remaining) {
+        remainingSeen = st.remaining - take;
+        halt += `; ${await closeBeforeStop(`cancel the unfilled rest of auction ${id} before the HALT`)}`;
+      }
+      throw new Error(halt);
     }
     // K-1: a drain is finalized right here, not after the other auctions.
     if (t.drain && !t.residual) await settleRemoval(ctx, v, t, round);

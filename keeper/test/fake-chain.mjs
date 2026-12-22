@@ -72,6 +72,9 @@ export class FakeChain {
     // these loss anchors (yesterday's start prices) instead of the current
     // references, and add it to lossToday. null: the loss is at the references.
     this.lossAnchors = null;
+    // With lossAnchors: fill reverts DailyBudgetExceeded when it would take
+    // lossToday past this. null: no budget.
+    this.lossCap = null;
     this.strictRefAge = false; // opt-in: fill reverts RefPriceStale like v3.1 (off: the older tests' earlier-run fills use references aged by the 7-day delay)
     const state = {
       owner: getAddress(owner), keeper: getAddress(keeper), registry: [], inRemoval: {}, refPrice: {}, refAt: {},
@@ -274,15 +277,17 @@ export class FakeChain {
         const pS = st.refPrice[lc(u.sell)]; const pB = st.refPrice[lc(u.buy)];
         if (this.strictRefAge && (blk.timestamp - (st.refAt[lc(u.sell)] ?? 0n) > st.maxRefAge || blk.timestamp - (st.refAt[lc(u.buy)] ?? 0n) > st.maxRefAge)) throw revert('RefPriceStale');
         const pay = (take * pS * factor + pB * 10_000n - 1n) / (pB * 10_000n);
+        const aS = this.lossAnchors?.[lc(u.sell)] ?? pS; const aB = this.lossAnchors?.[lc(u.buy)] ?? pB;
+        const loss = pay * aB >= take * aS ? 0n : take * aS - pay * aB;
+        const booked = (st.lossToday ?? 0n) + (this.lossAnchors ? loss : 0n);
+        if (this.lossCap != null && booked > this.lossCap) throw revert('DailyBudgetExceeded');
+        if (this.lossAnchors) st.lossToday = booked;
         u.remaining -= take; if (u.remaining === 0n) u.open = false;
         const v = lc(this.vault);
         st.balances[lc(u.sell)][v] -= take;
         st.balances[lc(u.sell)][lc(f)] = (st.balances[lc(u.sell)][lc(f)] ?? 0n) + take;
         st.balances[lc(u.buy)][lc(f)] = (st.balances[lc(u.buy)][lc(f)] ?? 0n) - pay;
         st.balances[lc(u.buy)][v] = (st.balances[lc(u.buy)][v] ?? 0n) + pay;
-        const aS = this.lossAnchors?.[lc(u.sell)] ?? pS; const aB = this.lossAnchors?.[lc(u.buy)] ?? pB;
-        const loss = pay * aB >= take * aS ? 0n : take * aS - pay * aB;
-        if (this.lossAnchors) st.lossToday = (st.lossToday ?? 0n) + loss;
         return [this.log('AuctionFilled', { id, bidder: f, sellTaken: take, buyPaid: pay, lossAtRef: loss })];
       }
       case 'setBidder': {

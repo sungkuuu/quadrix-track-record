@@ -301,27 +301,35 @@ auction is open:
    is paused at any point. The tools and the dispatch order are in
    "Basket reconstitution — tools" below.
 4. **Daily loss budget.** Fills below reference draw on `dailyLossBudgetBps`;
-   when it trips (`DailyBudgetExceeded`) the auction waits for the next UTC
-   day. That is the policy working; do not loosen it mid-rebalance. On a
-   day-band vault our own fair fills can draw on it too, since `lossAtRef` is
+   when the stage stops on a fill of ours refused for it
+   (`DailyBudgetExceeded`), it first cancels the auction if it is still open,
+   and the trade waits for the next UTC day (a failed cancel and a same-day
+   re-run: below). That is the policy working; do not loosen it
+   mid-rebalance. On a day-band vault our own fair fills can draw on it too,
+   since `lossAtRef` is
    measured at yesterday's start prices: a fair fill books a loss when the
    sell leg's reference fell against the buy leg's since then. Each fill's
    loss is floored at 0; gains do not offset losses within the day. The
    contract refuses a fill past the budget: the keeper's simulation of the
    fill reverts with `DailyBudgetExceeded`, the fill is not sent, and the
-   auctions stage stops at that step (the trade's re-posts and its
-   `openAuction` were sent; the auction stays open until its duration ends
-   or a re-run cancels it — until then any bidder the vault admits can fill
-   it within the budget left, anywhere left on its curve down to the floor;
-   the keeper can cancel it by hand with `cancelAuction` to close it
-   sooner). When another fill uses up the budget between the simulation
-   and the block, our fill is mined as a revert instead, and the stage
+   auctions stage cancels the auction and stops at that step (the trade's
+   re-posts and its `openAuction` were sent). If that cancel fails, the
+   message says to treat the auction as still open: until its duration ends
+   or it is cancelled, any bidder the vault admits can fill it within the
+   budget left, anywhere left on its curve down to the floor. The keeper can
+   cancel it by hand with `cancelAuction`; a live re-run of the auctions
+   stage with the same plan cancels it too, once it is past the stage's
+   first checks. When another fill uses up the budget between the
+   simulation and the block, our fill is mined as a revert instead. If that
+   fill was in this auction, the run records it and tries what is left, if
+   anything (see "A race" below); otherwise the stage cancels the auction and
    stops at that step the same way. Once a fill of the day has fixed the
    base, what is left of the day's budget cannot grow that UTC day while
    `dailyLossBudgetBps` is unchanged and shares stay outstanding: the base
    stays fixed and the day's booked loss only grows.
    The start prices do not change within a UTC day either, so a re-run on
-   the same UTC day meets the same refusal at the same trade unless that
+   the same UTC day that opens this trade again (round 1 skips a trade with
+   a recorded fill) meets the same refusal there unless that
    trade's own charge comes out smaller than at the refusal — for example
    when shares were created in between (the charge is scaled per share) or
    the fill lands a few bp higher in the fair window (it pays more). (A
@@ -694,18 +702,28 @@ vault, not as errors:
   simulation refused `CapExceeded`/`AuctionClosed`, or a mined revert while
   `sellRemaining` fell. The run reads the auction again (a refusal at the
   block the simulation ran at, a revert at a block ≥ its receipt's), records
-  their fill and fills what is left (at most 3 times in a row, then it stops
-  with the auction open; a re-run cancels it, then records their fills; round 1
-  counts that trade as done, and the residual rounds trade what the bound
-  still needs). The reverted fill stays in `sent` as `reverted`.
+  their fill and fills what is left (at most 3 times in a row, then it
+  cancels the auction, records their fills and stops; if the cancel fails,
+  the message says so; on a re-run round 1 counts that trade as done, and the
+  residual rounds trade what the bound still needs). The reverted fill stays
+  in `sent` as `reverted`.
 - **After a cancel.** A fill can also land between our read and our cancel
   (a missed fair window, nothing left to sell, the unfilled rest after a
-  partial fill of ours, an auction a re-run finds left open). After every
-  cancel the auction is read again at a block ≥ the cancel's and fills by
-  others are recorded; a re-run cancels what was left open before it records
-  any fill or stops on a HALT. A missed window
-  reopens only what the auction had left; nothing left → the trade is done
-  (a drain then finalizes).
+  partial fill of ours, an auction a re-run finds left open). A live run of
+  the auctions stage also cancels our auction, if it is still open, before
+  these stops: a fourth lost race in a row; a HALT on a fill it has just made
+  that took less than the auction had left; a HALT on a fill it finds in the
+  auction (see HALT below); and a fill of ours that lost no race and either
+  failed in the simulation or was mined as a revert. (A send that fails or
+  brings no receipt, a simulation no node ran within the read bound, and a
+  failed read of the auction after a fill that may have lost a race stop the
+  run without a cancel.) After every cancel the auction is read again at a
+  block ≥ the cancel's and fills by others are recorded; a live re-run of the
+  auctions stage with the same plan, once it is past the stage's first
+  checks, cancels what was left open before it records any fill or stops on a
+  HALT (the finalize and verify stages cancel no auction). A missed window
+  reopens only what the auction had left; nothing left → the trade is done (a
+  drain then finalizes).
 - **HALT.** Our bidder keeps the fill policy (fair window, no loss at the
   current references). On a vault without a day band that loss is the
   event's `lossAtRef`. On a day-band vault `lossAtRef` is measured at
@@ -732,9 +750,11 @@ vault, not as errors:
   loss at the current references at or above fair (unless a reference moved
   later in the fill's block, as above) is a fill the contract could not have
   taken: HALT after it is recorded. If our auction is still
-  open, the run cancels it before it stops, so that no one fills it while
-  the run is stopped; if that cancel fails, the HALT says so — cancel the
-  auction by hand (a re-run also cancels it as left open).
+  open, a live run of the auctions stage cancels it before it stops, so that
+  no one fills it while the run is stopped; if that cancel fails, the HALT
+  says so — cancel the auction by hand (a live re-run of the auctions stage
+  with the same plan also cancels it as left open, once it is past the
+  stage's first checks).
 - **Ours or theirs.** Ours: this run's bidder and keeper, the vault's owner
   and keeper, every fill sender in the plan's `sent` list and every bidder of
   our own fills. Any other address is external.

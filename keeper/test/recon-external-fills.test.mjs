@@ -280,7 +280,7 @@ test('curve: an external fill below fair but on the curve (9,950 bp, lossAtRef >
     let forged = null;
     ctx.hook = async (point, info) => { if (point === 'before-fill' && !forged) forged = forgeFill(chain, { id: info.auctionId, bidder: EXT, take: 50n * U, pay: (50n * U * REF_AAA) / REF_ASTER, loss: 123n }); };
     const n0 = chain.sent.length;
-    await assert.rejects(runTrade(ctx, await readVault(ctx.reader, V), T1, 1), /HALT: external fill .* booked lossAtRef 123 at factor 100\d\d/);
+    await assert.rejects(runTrade(ctx, await readVault(ctx.reader, V), T1, 1), /HALT: external fill .* booked lossAtRef 123 at factor 100\d\d .*; auction 0 is cancelled$/);
     assert.ok(!calls(chain, n0).includes('fill@ours'), 'our fill is not sent after the HALT');
     assert.equal(calls(chain, n0).at(-1), 'cancelAuction', 'the auction is cancelled before the run stops');
     const u = chain.head.state.auctions[Number(lastId(chain))];
@@ -743,5 +743,141 @@ test('day band detection: an empty eth_getCode answer is asked again and never t
     assert.deepEqual(await assetsWithoutLossAnchor(ctx, await readVault(ctx.reader, V)), []);
     assert.equal(n, 3);
     assert.equal(ctx.dayBand, false, 'the stand-in code has no day band');
+  }
+});
+
+// ================================================ our auction is cancelled before a stop
+/** The wallet of our signer with `before(req)` run ahead of each send. */
+const beforeSend = (chain, ctx, before) => {
+  const base = chain.wallet(OWNER);
+  const w = { account: base.account, async writeContract(req) { await before(req); return base.writeContract(req); } };
+  ctx.keeperWallet = w;
+  ctx.bidderWallet = w;
+};
+/** Every simulation of cancelAuction is refused (the keeper role was moved, for one). */
+const refuseCancel = (ctx) => {
+  const orig = ctx.pc.simulateContract.bind(ctx.pc);
+  ctx.pc.simulateContract = async (p) => {
+    if (p.functionName === 'cancelAuction') throw Object.assign(new Error('NotKeeper'), { shortMessage: 'reverted: NotKeeper', cause: { name: 'ContractFunctionRevertedError', reason: 'NotKeeper', data: { errorName: 'NotKeeper' } } });
+    return orig(p);
+  };
+};
+
+test('a fill of ours refused with DailyBudgetExceeded: the auction is cancelled before the stop — refused in the simulation, and mined as a revert; another bidder\'s earlier fill is recorded; when the cancel fails the message says the auction is still open', async () => {
+  const setup = async () => {
+    const chain = newChain();
+    anchored(chain);
+    const pend = await priced(chain);
+    const f = planOn(chain, pend, [T1]);
+    const ctx = ctxFor(chain, f);
+    ctx.dayBand = true;
+    return { chain, f, ctx, n0: chain.sent.length };
+  };
+  // (a) refused in the simulation: the fill is not sent.
+  {
+    const { chain, f, ctx, n0 } = await setup();
+    chain.lossCap = 0n;
+    await assert.rejects(runTrade(ctx, await readVault(ctx.reader, V), T1, 1), (e) => isRefused(e) && e.revert === 'DailyBudgetExceeded' && /^fill #1 \(auction 0\): fill\(0, \d+\) would revert as .*DailyBudgetExceeded.*; auction 0 is cancelled$/s.test(e.message));
+    assert.deepEqual(calls(chain, n0), ['setRefPrice', 'setRefPrice', 'openAuction', 'setRefPrice', 'setRefPrice', 'cancelAuction']);
+    const u = chain.head.state.auctions[0];
+    assert.deepEqual([u.open, u.remaining], [false, 100n * U]);
+    assert.deepEqual(loadPlan(f).fills, []);
+  }
+  // (b) the budget is used up between the simulation and the block: a mined revert, nothing taken from this auction.
+  {
+    const { chain, f, ctx, n0 } = await setup();
+    beforeSend(chain, ctx, (req) => { if (req.functionName === 'fill') chain.lossCap = 0n; });
+    await assert.rejects(runTrade(ctx, await readVault(ctx.reader, V), T1, 1), /reverted on chain .*; auction 0 is cancelled$/s);
+    assert.deepEqual(calls(chain, n0).slice(-2), ['fill@ours', 'cancelAuction']);
+    assert.equal(chain.head.state.auctions[0].open, false);
+    assert.deepEqual(loadPlan(f).fills, []);
+  }
+  // (c) another bidder fills 30 between our refused simulation and our cancel: recorded.
+  {
+    const { chain, f, ctx, n0 } = await setup();
+    chain.lossCap = 0n;
+    beforeSend(chain, ctx, (req) => { if (req.functionName === 'cancelAuction') { chain.lossCap = null; fillBy(chain, EXT, req.args[0], 30n * U); } });
+    await assert.rejects(runTrade(ctx, await readVault(ctx.reader, V), T1, 1), /DailyBudgetExceeded.*; auction 0 is cancelled$/s);
+    assert.deepEqual(calls(chain, n0).slice(-2), ['fill@ext', 'cancelAuction']);
+    assert.deepEqual(loadPlan(f).fills.map((x) => [x.seq, x.bidder, x.external, x.sellTaken]), [[1, EXT, true, (30n * U).toString()]]);
+  }
+  // (d) the cancel is refused too: the first refusal is still the error, and it says the auction is open.
+  {
+    const { chain, ctx } = await setup();
+    chain.lossCap = 0n;
+    refuseCancel(ctx);
+    await assert.rejects(runTrade(ctx, await readVault(ctx.reader, V), T1, 1), (e) => isRefused(e) && e.revert === 'DailyBudgetExceeded' && /auction 0 could not be cancelled before this stop \(.*NotKeeper.*\) — treat it as still open to other bidders: cancel it by hand$/s.test(e.message));
+    assert.equal(chain.head.state.auctions[0].open, true);
+  }
+});
+
+test('another bidder fills first more than three times in a row: the auction is cancelled and every fill of theirs recorded before the stop', async () => {
+  const chain = newChain();
+  const pend = await priced(chain);
+  const f = planOn(chain, pend, [T1]);
+  const ctx = ctxFor(chain, f);
+  beforeSend(chain, ctx, (req) => { if (req.functionName === 'fill') fillBy(chain, EXT, req.args[0], 10n * U); });
+  const n0 = chain.sent.length;
+  await assert.rejects(runTrade(ctx, await readVault(ctx.reader, V), T1, 1), /4 times in a row .* — stopping; auction 0 is cancelled\. On a re-run round 1 counts #1 as done, and the residual rounds trade what the bound still needs/s);
+  assert.equal(calls(chain, n0).at(-1), 'cancelAuction');
+  const u = chain.head.state.auctions[0];
+  assert.deepEqual([u.open, u.remaining], [false, 60n * U]);
+  assert.deepEqual(loadPlan(f).fills.map((x) => [x.bidder, x.sellTaken]), Array(4).fill([EXT, (10n * U).toString()]));
+});
+
+test('HALT on our own partial fill: the unfilled rest of the auction is cancelled before the stop (unknown loss, lossAtRef on a vault without a day band, a loss at the current references), a drain is not finalized, and a failed cancel is said in the HALT', async () => {
+  const run = async ({ T = T1, dayBand, prepare = () => {}, atFill = () => {}, ext = false }) => {
+    const chain = newChain();
+    const pend = await priced(chain);
+    const f = planOn(chain, pend, [T1, T2]);
+    const ctx = ctxFor(chain, f);
+    ctx.dayBand = dayBand;
+    prepare(chain, ctx);
+    // A redemption in the window: the vault holds less than the auction sells.
+    ctx.hook = async (point) => { if (point === 'before-fill') chain.mine((st) => { st.balances[lc(T.sellAddress)][lc(V)] = 60n * U; }); };
+    beforeSend(chain, ctx, (req) => {
+      if (req.functionName === 'fill') atFill(chain);
+      if (ext && req.functionName === 'cancelAuction') { chain.mine((st) => { st.balances[lc(T.sellAddress)][lc(V)] = 100n * U; }); fillBy(chain, EXT, req.args[0], 5n * U); }
+    });
+    const n0 = chain.sent.length;
+    let err = null;
+    await runTrade(ctx, await readVault(ctx.reader, V), T, 1).catch((e) => { err = e; });
+    return { chain, err, sent: calls(chain, n0), fills: loadPlan(f).fills, u: chain.head.state.auctions[0] };
+  };
+  const unreadable = (chain, ctx) => {
+    const orig = ctx.pc.readContract.bind(ctx.pc);
+    ctx.pc.readContract = async (c) => {
+      const ours = chain.sent.find((s) => s.functionName === 'fill' && s.from === OWNER);
+      if (c.functionName === 'refPrice' && ours && c.blockNumber === chain.receipts.get(lc(ours.hash)).blockNumber) throw new Error('request timed out');
+      return orig(c);
+    };
+  };
+  // (a) day band, the references at our fill's block cannot be read.
+  {
+    const r = await run({ dayBand: true, prepare: unreadable });
+    assert.match(r.err.message, /^HALT: fill 0x[0-9a-f]+ is recorded, but the references at block \d+ could not be read .* before re-running; auction 0 is cancelled$/);
+    assert.deepEqual(r.sent.slice(-2), ['fill@ours', 'cancelAuction']);
+    assert.deepEqual([r.u.open, r.u.remaining], [false, 40n * U]);
+    assert.deepEqual(r.fills.map((x) => [x.sellTaken, x.lossAtCurrentRef]), [[(60n * U).toString(), null]]);
+  }
+  // (b) no day band, a loss booked — on a drain, which is not finalized or drained again.
+  {
+    const r = await run({ T: T2, dayBand: false, prepare: (chain) => { chain.lossAnchors = { [lc(CRV)]: (REF_CRV * 102n) / 100n }; } });
+    assert.match(r.err.message, /^HALT: fill 0x[0-9a-f]+ booked lossAtRef \d+ under the fair policy; auction 0 is cancelled$/);
+    assert.deepEqual(r.sent.slice(-2), ['fill@ours', 'cancelAuction']);
+    assert.equal(r.u.open, false);
+  }
+  // (c) day band, our fill mined 60 s late, below fair; another bidder's fill before our cancel is recorded.
+  {
+    const r = await run({ dayBand: true, ext: true, atFill: (chain) => { chain.timeOffset = 60n; } });
+    assert.match(r.err.message, /^HALT: fill 0x[0-9a-f]+ has a loss at the current references of \d+ under the fair policy; auction 0 is cancelled$/);
+    assert.deepEqual(r.sent.slice(-3), ['fill@ours', 'fill@ext', 'cancelAuction']);
+    assert.deepEqual(r.fills.map((x) => [x.external, x.sellTaken]), [[false, (60n * U).toString()], [true, (5n * U).toString()]]);
+  }
+  // (d) the cancel is refused.
+  {
+    const r = await run({ dayBand: true, prepare: (chain, ctx) => { unreadable(chain, ctx); refuseCancel(ctx); } });
+    assert.match(r.err.message, /^HALT: fill .* is unknown .*; auction 0 could not be cancelled before this stop .* — treat it as still open to other bidders: cancel it by hand$/);
+    assert.equal(r.u.open, true);
   }
 });
