@@ -1350,9 +1350,11 @@ async function fillRecordFromLog(ctx, v, e, { seq, round, sell, buy, sellAddress
     factorBps: curveFactorAt(v, elapsed, duration), elapsed, policy: external ? 'external' : 'adopted', bidder, external,
     openTx, fillTx: e.transactionHash, logIndex: e.logIndex, at: iso(blk.timestamp), adopted: true, ...extra,
   };
-  // A failed read records null (unknown) instead of throwing: the fill is
-  // still recorded, fillHalt then stops on "unknown", and the caller cancels
-  // an auction that is still open before that stop (as runTrade does).
+  // A failed read records null (unknown) instead of throwing, so the caller
+  // can still record the fill. fillHalt stops on "unknown" only where it
+  // judges the loss: a fill of ours under --fill fair or open, another
+  // bidder's fill at or above fair. Another bidder's fill below fair, on the
+  // curve, keeps the null and passes.
   if (await isDayBandVault(ctx)) {
     try {
       await addCurrentRefLoss(ctx, rec, sellAddress, buyAddress, e.blockNumber);
@@ -1448,14 +1450,14 @@ export function fillHalt(rec, { v, o, planned, duration = null, dayBand = false 
     if (f >= 10_000 && (atRef == null || big(atRef) !== 0n)) {
       const who = `HALT: external fill ${rec.fillTx} by ${rec.bidder} (auction ${rec.auctionId})`;
       if (!dayBand) return `${who} booked lossAtRef ${atRef ?? 'unknown'} at factor ${f} — at or above fair the contract books no loss`;
-      if (atRef == null) return `${who} at factor ${f} is recorded, but its loss at the current references is unknown — ${byHand}`;
+      if (atRef == null) return `${who} at factor ${f}: its loss at the current references is unknown — ${byHand}`;
       return `${who} at factor ${f} has a loss at the current references of ${atRef} — at or above fair a fill loses nothing at the current references`;
     }
     return null;
   }
   if (o.fill === 'natural') return null;
   if (!dayBand && (atRef == null || big(atRef) !== 0n)) return `HALT: adopted fill ${rec.fillTx} booked lossAtRef ${atRef ?? 'unknown'} under the ${o.fill} policy`;
-  if (dayBand && atRef == null) return `HALT: adopted fill ${rec.fillTx} is recorded, but its loss at the current references is unknown — ${byHand}`;
+  if (dayBand && atRef == null) return `HALT: adopted fill ${rec.fillTx}: its loss at the current references is unknown — ${byHand}`;
   if (dayBand && big(atRef) !== 0n) return `HALT: adopted fill ${rec.fillTx} has a loss at the current references of ${atRef} under the ${o.fill} policy`;
   if (planned && o.fill === 'fair' && (f < 10_000 || f > 10_000 + o.fairWindowBps)) return `HALT: adopted fill ${rec.fillTx} landed at factor ${f}, outside [10000, ${10_000 + o.fairWindowBps}]`;
   return null;
@@ -1766,7 +1768,8 @@ export async function runTrade(ctx, v, t, round, attemptNo = 1) {
     // Day-band vault: the event's lossAtRef is measured at yesterday's start
     // prices (the daily budget's measure) and can be > 0 for a fill at fair;
     // whether OUR fill was fair is its loss at the references of its block.
-    // Read after the record is saved; a failed read records null and stops.
+    // Read after the record is saved; a failed read records null, and the
+    // check below stops on it unless the trade's policy is natural.
     const dayBand = await isDayBandVault(ctx);
     if (dayBand) {
       try {
@@ -2007,6 +2010,46 @@ const symOf = (plan, a) => {
 };
 
 /**
+ * Day-band vault: the records in `unknown` (fills in plan.fills without a
+ * lossAtCurrentRef: null or absent), judged again. The
+ * block comes from the fill's receipt, the two assets from the auction.
+ *   Read → refSell, refBuy and lossAtCurrentRef are filled in (saved with
+ *   `write`), and with `halt` the fill is held to fillHalt.
+ *   Not read, or a reference reads 0 → the record stays as it is and one log
+ *   line names the fill: no stop here, or one unreadable block would stop
+ *   every re-run.
+ * Returns the HALTs; the caller throws them. On a vault without a day band
+ * it does nothing.
+ */
+async function rereadUnknownLosses(ctx, v, unknown, { halt, write }) {
+  const { plan, log, o } = ctx;
+  if (!unknown.length || !(await isDayBandVault(ctx))) return [];
+  const halts = [];
+  for (const f of unknown) {
+    const name = `fill ${f.fillTx} (#${f.seq}, ${f.sell}→${f.buy})`;
+    const got = { ...f };
+    let block;
+    try {
+      const k = f.fillTx.toLowerCase();
+      if (!ctx.receipts.has(k)) ctx.receipts.set(k, (await retryRead(() => ctx.pc.getTransactionReceipt({ hash: f.fillTx }), { what: `receipt of ${f.fillTx}` })).value);
+      block = ctx.receipts.get(k).blockNumber;
+      const [sell, buy] = await readNow(ctx, `auction ${f.auctionId}`, { address: plan.vault, abi: VAULT_ABI, functionName: 'auctions', args: [big(f.auctionId)] });
+      await addCurrentRefLoss(ctx, got, sell, buy, block);
+    } catch (e) {
+      log(`  ${name}: its loss at the current references stays unknown (${fmtErr(e)}) — not judged in this run`);
+      continue;
+    }
+    const { refSell, refBuy, lossAtCurrentRef: loss } = got;
+    log(`  ${write ? 'filled in' : 'would fill in'} the loss at the current references of ${name}: ${loss} (${f.sell} ${refSell}, ${f.buy} ${refBuy} at block ${block})`);
+    if (write) { Object.assign(f, { refSell, refBuy, lossAtCurrentRef: loss }); savePlan(ctx.planFile, plan); }
+    // Planned: round 1 and the plan's own number (a re-drain's seq is a string).
+    const h = halt ? fillHalt(got, { v, o, planned: f.round === 1 && typeof f.seq === 'number', dayBand: true }) : null;
+    if (h) halts.push(h);
+  }
+  return halts;
+}
+
+/**
  * A session stage re-run after a run that stopped right after a mined
  * transaction. From this plan's `sent` receipts and the vault's events since
  * the plan's block (plan.block):
@@ -2025,6 +2068,10 @@ const symOf = (plan, a) => {
  *     Its factor is recomputed from the auction's startTime and the fill
  *     block's time. With `halt`, a fill is held to fillHalt: ours to the
  *     same rules as a fill made now, an external one to the contract's curve.
+ *   - UNKNOWN LOSSES (day-band vault only): a fill already in plan.fills
+ *     without a lossAtCurrentRef (null or absent) has the references at its
+ *     block read again (rereadUnknownLosses). Read → filled in and, with
+ *     `halt`, held to fillHalt; not read → it stays as it is, one log line.
  *   - ORPHANS (`cancelOrphans`, the auctions stage): an auction opened since
  *     the plan's block that is still open is cancelled first — before any
  *     fill is recorded, any HALT is thrown or anything is opened — and read
@@ -2091,6 +2138,7 @@ export async function reconcileSession(ctx, v, { cancelOrphans = false, halt = f
   // fill's seq: with other bidders an auction can have several fills.
   const seqOfAuction = new Map(plan.fills.filter((f) => f.auctionId != null).map((f) => [String(f.auctionId), { seq: f.seq, round: f.round }]));
   const unrecorded = events.filter((e) => e.eventName === 'AuctionFilled' && !isRecorded(e)).sort(byBlockLog);
+  const unknown = plan.fills.filter((f) => f.lossAtCurrentRef == null && f.fillTx); // before this run's own adoptions
   const halts = [];
   for (const e of unrecorded) {
     const id = e.args.id;
@@ -2116,6 +2164,9 @@ export async function reconcileSession(ctx, v, { cancelOrphans = false, halt = f
       if (h) halts.push(h);
     }
   }
+  // Last before the throw: once a loss is filled in, no later run judges that
+  // fill, so nothing that can stop for another reason comes in between.
+  halts.push(...await rereadUnknownLosses(ctx, v, unknown, { halt, write }));
   if (halts.length) throw new Error(halts.join('; '));
 
   const inRegistry = new Set(v.assets.map((a) => a.address));

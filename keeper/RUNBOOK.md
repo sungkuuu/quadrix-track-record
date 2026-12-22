@@ -642,10 +642,18 @@ Known limits: a re-run that finds a fill matching two planned trades, a
 `sent` entry with no receipt, or a HALT on an adopted fill stops and says what
 to check — none of them proceeds in that run. A HALT on a fill comes after
 the fill is recorded in `plan.fills` (in a live run, and in a `verify` run
-even when it is a dry run; a dry run of another stage does not record it,
-although its HALT text for an unknown loss also says "is recorded"),
+even when it is a dry run; a dry run of another stage does not record it),
 so a re-run does not judge that fill again and goes on: do the check
-before re-running. On a day-band vault the keeper reads `refPrice` of
+before re-running. One kind of recorded fill is judged again: on a day-band
+vault, a fill whose `lossAtCurrentRef` is null or absent. The finalize and
+verify stages, and the auctions stage only once it is past its first checks,
+read the references at its block again, after they have gone through the
+fills not yet in `plan.fills` (a run that stops before that leaves the
+record as it is). When both are read and neither is 0, `refSell`, `refBuy`
+and `lossAtCurrentRef` are filled in (a dry run of auctions or finalize only
+prints them) and the fill is held to the HALT rule below; otherwise the
+record stays as it is, a log line names the fill, and the run goes on.
+On a day-band vault the keeper reads `refPrice` of
 both legs at the end of the fill's block (an `eth_call` pinned at that
 block). These are the references the fill used unless one changed later in
 that block: a `RefPricePosted` of either leg after the fill (the daily mark

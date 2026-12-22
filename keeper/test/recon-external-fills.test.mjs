@@ -576,7 +576,7 @@ test('day band: our fair fill whose lossAtRef (at the loss anchors) is > 0 but w
   }
 });
 
-test('day band: a re-run adopts another bidder\'s fair fill with lossAtRef > 0 at the anchors without a HALT, and HALTs on our fill below fair (a loss at the current references); fillHalt stops on a loss at the current references, or an unknown one', async () => {
+test('day band: a re-run adopts another bidder\'s fair fill with lossAtRef > 0 at the anchors without a HALT, and HALTs on our fill below fair (a loss at the current references); fillHalt stops on a loss at the current references, or an unknown one, of a fill of ours under --fill fair and of another bidder\'s fill at or above fair', async () => {
   const chain = newChain();
   anchored(chain);
   const pend = await priced(chain);
@@ -604,7 +604,7 @@ test('day band: a re-run adopts another bidder\'s fair fill with lossAtRef > 0 a
   const ours = { fillTx: '0xf', bidder: OWNER, auctionId: '0', external: false, factorBps: 10_005, elapsed: 1190, lossAtRef: '7' };
   assert.equal(fillHalt({ ...ours, lossAtCurrentRef: '0' }, { v, o, planned: true, duration: 1800n, dayBand: true }), null);
   assert.match(fillHalt({ ...ours, lossAtCurrentRef: '3' }, { v, o, planned: true, duration: 1800n, dayBand: true }), /HALT: adopted fill 0xf has a loss at the current references of 3 under the fair policy/);
-  assert.match(fillHalt(ours, { v, o, planned: true, duration: 1800n, dayBand: true }), /HALT: adopted fill 0xf is recorded, but its loss at the current references is unknown — check it by hand/);
+  assert.match(fillHalt(ours, { v, o, planned: true, duration: 1800n, dayBand: true }), /HALT: adopted fill 0xf: its loss at the current references is unknown — check it by hand/);
   assert.match(fillHalt(ours, { v, o, planned: true, duration: 1800n }), /booked lossAtRef 7/, 'without a day band: unchanged');
   const theirs = { ...ours, bidder: EXT, external: true };
   assert.equal(fillHalt({ ...theirs, lossAtCurrentRef: '0' }, { v, o, planned: true, duration: 1800n, dayBand: true }), null);
@@ -613,7 +613,7 @@ test('day band: a re-run adopts another bidder\'s fair fill with lossAtRef > 0 a
   assert.equal(lossAtCurrentRef(100n, 500n, 10n, 2n), 0n);
 });
 
-test('day band: the references at an adopted fill\'s block cannot be read — the fill is still recorded (lossAtCurrentRef null), the HALT says "unknown", and during our trade the open auction is cancelled before the stop; a re-run records it and HALTs the same way', async () => {
+test('day band: the references at the block of another bidder\'s fill at or above fair cannot be read — in a live run the fill is still recorded (lossAtCurrentRef null), the HALT says "unknown", and during our trade the open auction is cancelled before the stop; a re-run records it and HALTs the same way', async () => {
   /** ctx.pc with every refPrice read pinned at block `bad()` failing. */
   const failRefsAt = (ctx, bad) => {
     const orig = ctx.pc.readContract.bind(ctx.pc);
@@ -640,7 +640,7 @@ test('day band: the references at an adopted fill\'s block cannot be read — th
     };
     failRefsAt(ctx, () => forgedBlock);
     const n0 = chain.sent.length;
-    await assert.rejects(runTrade(ctx, await readVault(ctx.reader, V), T1, 1), /HALT: external fill .* at factor 100\d\d is recorded, but its loss at the current references is unknown/);
+    await assert.rejects(runTrade(ctx, await readVault(ctx.reader, V), T1, 1), /HALT: external fill .* at factor 100\d\d: its loss at the current references is unknown/);
     assert.ok(!calls(chain, n0).includes('fill@ours'), 'our fill is not sent after the HALT');
     assert.equal(calls(chain, n0).at(-1), 'cancelAuction', 'the auction is cancelled before the run stops');
     assert.equal(chain.head.state.auctions[Number(lastId(chain))].open, false);
@@ -664,7 +664,7 @@ test('day band: the references at an adopted fill\'s block cannot be read — th
     const ctx = ctxFor(chain, f);
     ctx.dayBand = true;
     failRefsAt(ctx, () => fillBlock);
-    await assert.rejects(reconcileSession(ctx, await readVault(ctx.reader, V), { halt: true }), /HALT: external fill .* at factor 10000 is recorded, but its loss at the current references is unknown/);
+    await assert.rejects(reconcileSession(ctx, await readVault(ctx.reader, V), { halt: true }), /HALT: external fill .* at factor 10000: its loss at the current references is unknown/);
     const fills = loadPlan(f).fills;
     assert.deepEqual(fills.map((x) => [x.external, x.lossAtCurrentRef]), [[true, null]], 'recorded before the HALT');
   }
@@ -691,7 +691,7 @@ test('day band: a reference that reads 0 at the fill\'s block is not a price —
     if (c.functionName === 'refPrice' && c.blockNumber != null && BigInt(c.blockNumber) === fillBlock && lc(c.args[0]) === lc(AAA)) return 0n;
     return orig(c);
   };
-  await assert.rejects(reconcileSession(ctx, await readVault(ctx.reader, V), { halt: true }), /HALT: external fill .* at factor 10000 is recorded, but its loss at the current references is unknown/);
+  await assert.rejects(reconcileSession(ctx, await readVault(ctx.reader, V), { halt: true }), /HALT: external fill .* at factor 10000: its loss at the current references is unknown/);
   const fills = loadPlan(f).fills;
   assert.deepEqual(fills.map((x) => [x.external, x.lossAtCurrentRef, x.refSell, x.refBuy]), [[true, null, undefined, undefined]], 'recorded as unknown, not as 0');
   assert.ok(ctx.lines.some((l) => new RegExp(`references at block ${fillBlock} not read \\(.*reference of AAA reads 0`).test(l)), 'the zero reference is logged');
@@ -880,4 +880,122 @@ test('HALT on our own partial fill: the unfilled rest of the auction is cancelle
     assert.match(r.err.message, /^HALT: fill .* is unknown .*; auction 0 could not be cancelled before this stop .* — treat it as still open to other bidders: cancel it by hand$/);
     assert.equal(r.u.open, true);
   }
+});
+
+// ================================================ an unknown loss is read again on a re-run
+test('day band re-run: a recorded fill without a loss at the current references is read again at its block — 0 is filled in and the run goes on; a loss stops where it is judged; another bidder\'s fill below fair is filled in and passes; still unreadable (or 0) stays null with one log line; a vault without a day band is untouched', async () => {
+  /** One recorded fill of auction 0, `at` seconds in, whose loss is unknown. */
+  const setup = async (bidder, at, { drop = false } = {}) => {
+    const chain = newChain();
+    anchored(chain);
+    const pend = await priced(chain);
+    const f = planOn(chain, pend, [T1]);
+    chain.send(OWNER, { address: V, functionName: 'setRefPrice', args: [AAA, REF_AAA] });
+    chain.send(OWNER, { address: V, functionName: 'setRefPrice', args: [ASTER, REF_ASTER] });
+    chain.send(OWNER, { address: V, functionName: 'openAuction', args: [AAA, ASTER, 100n * U, 1800n] });
+    chain.timeOffset = at - 1n;
+    fillBy(chain, bidder, 0n, 100n * U);
+    const block = chain.head.number;
+    const first = ctxFor(chain, f);
+    first.dayBand = true;
+    await reconcileSession(first, await readVault(first.reader, V), { halt: false });
+    const p = loadPlan(f);
+    for (const k of ['refSell', 'refBuy', 'lossAtCurrentRef']) delete p.fills[0][k];
+    if (!drop) p.fills[0].lossAtCurrentRef = null;
+    savePlan(f, p);
+    chain.mine((st) => { st.refPrice[lc(AAA)] = REF_AAA * 2n; }); // a later mark: the block of the fill must be read, not the head
+    return { chain, f, block };
+  };
+  const again = async ({ chain, f }, { live = true, dayBand = true, halt = true, alter = () => {} } = {}) => {
+    const ctx = ctxFor(chain, f, { live });
+    ctx.dayBand = dayBand;
+    alter(ctx);
+    let err = null;
+    await reconcileSession(ctx, await readVault(ctx.reader, V), { halt }).catch((e) => { err = e; });
+    const r = loadPlan(f).fills;
+    assert.equal(r.length, 1, 'never recorded twice');
+    return { err, lines: ctx.lines, rec: r[0], three: [r[0].refSell, r[0].refBuy, r[0].lossAtCurrentRef] };
+  };
+  const refs = [REF_AAA.toString(), REF_ASTER.toString()];
+  // (a) resolved to 0 — null, and the field absent.
+  for (const drop of [false, true]) {
+    const r = await again(await setup(OWNER, 1195n, { drop }));
+    assert.equal(r.err, null);
+    assert.deepEqual(r.three, [...refs, '0']);
+    assert.ok(r.lines.some((l) => /filled in the loss at the current references of fill 0x[0-9a-f]+ \(#1, AAA→ASTER\): 0 /.test(l)));
+  }
+  // (b) resolved to a loss of our fill (9,950): filled in, then the stop; the next run does not stop on it again.
+  {
+    const s = await setup(OWNER, 1500n);
+    const dry = await again(s, { live: false });
+    assert.match(dry.err.message, /HALT: adopted fill .* has a loss at the current references of \d+/);
+    assert.deepEqual(dry.three, [undefined, undefined, null], 'a dry run writes nothing');
+    assert.ok(dry.lines.some((l) => /would fill in the loss/.test(l)));
+    const r = await again(s);
+    assert.match(r.err.message, /HALT: adopted fill .* has a loss at the current references of \d+ under the fair policy/);
+    assert.deepEqual(r.three.slice(0, 2), refs);
+    assert.ok(BigInt(r.three[2]) > 0n);
+    assert.equal((await again(s)).err, null);
+    // Without `halt` it is filled in and nothing stops.
+    assert.equal((await again(await setup(OWNER, 1500n), { halt: false })).err, null);
+  }
+  // (c) another bidder's fill below fair: filled in, no stop.
+  {
+    const r = await again(await setup(EXT, 1500n));
+    assert.equal(r.err, null);
+    assert.ok(BigInt(r.three[2]) > 0n);
+  }
+  // (d) still unknown: unreadable, or a reference that reads 0 — no stop, one line that names the fill.
+  for (const answer of [() => { throw new Error('request timed out'); }, () => 0n]) {
+    const s = await setup(OWNER, 1500n);
+    const r = await again(s, { alter: (ctx) => {
+      const orig = ctx.pc.readContract.bind(ctx.pc);
+      ctx.pc.readContract = async (c) => (c.functionName === 'refPrice' && c.blockNumber === s.block ? answer() : orig(c));
+    } });
+    assert.equal(r.err, null);
+    assert.deepEqual(r.three, [undefined, undefined, null]);
+    assert.equal(r.lines.filter((l) => l.includes(r.rec.fillTx) && /stays unknown/.test(l)).length, 1);
+  }
+  // A run refused for another reason leaves the record null: the next run still judges it.
+  {
+    const s = await setup(OWNER, 1500n);
+    s.chain.head.state.refPrice[lc(AAA)] = REF_AAA;
+    s.chain.send(OWNER, { address: V, functionName: 'setRefPrice', args: [AAA, REF_AAA] });
+    s.chain.send(OWNER, { address: V, functionName: 'setRefPrice', args: [ASTER, REF_ASTER] });
+    s.chain.send(OWNER, { address: V, functionName: 'openAuction', args: [AAA, ASTER, 10n * U, 1800n] });
+    fillBy(s.chain, EXT, 1n, 10n * U);
+    const p = loadPlan(s.f);
+    savePlan(s.f, { ...p, trades: [T1, { ...T1, seq: 7 }, { ...T1, seq: 8 }] }); // the new fill matches two trades: REFUSED
+    const r = await again(s);
+    assert.ok(isRefused(r.err));
+    assert.equal(r.three[2], null);
+  }
+  // (e) no day band: nothing is read or written.
+  {
+    const s = await setup(OWNER, 1500n, { drop: true });
+    const before = fs.readFileSync(s.f, 'utf8');
+    const r = await again(s, { dayBand: false });
+    assert.equal(r.err, null);
+    assert.equal(fs.readFileSync(s.f, 'utf8'), before);
+    assert.ok(!r.lines.some((l) => /current references/.test(l)));
+  }
+});
+
+test('day band re-run: a re-drain of ours filled at the open (round 1, seq "2.r1") whose loss is read again as 0 is not held to the fair window', async () => {
+  const chain = newChain();
+  const pend = await priced(chain);
+  const f = planOn(chain, pend, [T1]);
+  chain.send(OWNER, { address: V, functionName: 'setRefPrice', args: [AAA, REF_AAA] });
+  chain.send(OWNER, { address: V, functionName: 'openAuction', args: [AAA, ASTER, U, 1800n] });
+  fillBy(chain, OWNER, 0n, U);
+  const c1 = ctxFor(chain, f);
+  c1.dayBand = true;
+  await reconcileSession(c1, await readVault(c1.reader, V), { halt: false });
+  const p = loadPlan(f);
+  Object.assign(p.fills[0], { seq: '2.r1', policy: 'open', lossAtCurrentRef: null });
+  savePlan(f, p);
+  const c2 = ctxFor(chain, f);
+  c2.dayBand = true;
+  await reconcileSession(c2, await readVault(c2.reader, V), { halt: true });
+  assert.deepEqual([loadPlan(f).fills[0].lossAtCurrentRef, loadPlan(f).fills[0].factorBps], ['0', 10_200]);
 });
