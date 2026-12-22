@@ -13,7 +13,7 @@ import path from 'node:path';
 import { getAddress, keccak256, toHex } from 'viem';
 import { savePlan, loadPlan, toRefPrice, readVault } from '../basket-plan.mjs';
 import { READ_TIMING } from '../readback.mjs';
-import { runTrade, reconcileSession, fillHalt, ourBidders, curveFactorAt, lossAtCurrentRef, assetsWithoutLossAnchor } from '../basket-recon.mjs';
+import { runTrade, reconcileSession, fillHalt, ourBidders, curveFactorAt, lossAtCurrentRef, assetsWithoutLossAnchor, stageAuctions } from '../basket-recon.mjs';
 import { FakeChain } from './fake-chain.mjs';
 
 READ_TIMING.stepMs = 2;
@@ -999,3 +999,88 @@ test('day band re-run: a re-drain of ours filled at the open (round 1, seq "2.r1
   await reconcileSession(c2, await readVault(c2.reader, V), { halt: true });
   assert.deepEqual([loadPlan(f).fills[0].lossAtCurrentRef, loadPlan(f).fills[0].factorBps], ['0', 10_200]);
 });
+
+// ================================================ the loss-anchor gate and the registry
+test('day band: the loss-anchor gate skips a planned leg that has left the registry — a re-run of the plan after its removal was finalized cancels the auction left open and trades on; a registry asset without an anchor is refused, an asset in removal included; without a day band nothing is asked', async () => {
+  /** Every address in `list` has the loss anchors of a daily mark today and yesterday. */
+  const anchor = (chain, list) => {
+    const today = chain.head.timestamp / 86_400n;
+    const at = (d) => [REF_AAA, d, (d - 1n) * 86_400n];
+    chain.head.state.anchors = Object.fromEntries(list.map((a) => [lc(a), { cur: at(today), prev: at(today - 1n) }]));
+  };
+  const askedOf = (ctx) => {
+    const asked = [];
+    const orig = ctx.pc.readContract.bind(ctx.pc);
+    ctx.pc.readContract = async (c) => { if (/^refAnchor/.test(c.functionName)) asked.push(getAddress(c.args[0])); return orig(c); };
+    return asked;
+  };
+  const isSkip = (l) => /no loss anchor is asked for/.test(l);
+  const setup = async (list, { dayBand = true } = {}) => {
+    const chain = newChain();
+    const pend = await priced(chain);
+    anchor(chain, list);
+    const ctx = ctxFor(chain, planOn(chain, pend, [T2, T1]));
+    ctx.dayBand = dayBand;
+    return { chain, ctx, asked: askedOf(ctx) };
+  };
+  // (a) An earlier run sold all CRV, finalized it, opened #1 and stopped.
+  {
+    const { chain, ctx, asked } = await setup([AAA, BBB, CRV, ASTER]);
+    for (const [a, p] of [[CRV, REF_CRV], [BBB, REF_BBB]]) chain.send(OWNER, { address: V, functionName: 'setRefPrice', args: [a, p] });
+    chain.send(OWNER, { address: V, functionName: 'openAuction', args: [CRV, BBB, 4_000n * U, 1800n] });
+    chain.timeOffset = 1_199n;
+    fillBy(chain, OWNER, 0n, 4_000n * U);
+    chain.send(OWNER, { address: V, functionName: 'finalizeRemoval', args: [CRV] });
+    chain.send(OWNER, { address: V, functionName: 'openAuction', args: [AAA, ASTER, 100n * U, 1800n] });
+    assert.deepEqual([chain.head.state.registry.includes(CRV), chain.head.state.anchors[lc(CRV)]], [false, undefined]);
+    const n0 = chain.sent.length;
+    await stageAuctions(ctx);
+    assert.deepEqual([...new Set(asked)].sort(), [AAA, BBB, ASTER].sort(), 'no anchor is read for CRV');
+    const skips = ctx.lines.filter(isSkip);
+    assert.equal(skips.length, 1);
+    assert.match(skips[0], new RegExp(`for CRV ${CRV}: in the registry when the plan was made, not in it at block \\d+`));
+    assert.deepEqual([chain.sent[n0].functionName, chain.sent[n0].args[0]], ['cancelAuction', 1n], 'the auction left open is cancelled first');
+    assert.deepEqual(chain.sent.slice(n0).filter((s) => s.functionName === 'openAuction').map((s) => s.args[0]), [AAA], 'CRV is not traded again');
+    const p = loadPlan(ctx.planFile);
+    assert.deepEqual(p.fills.map((x) => [x.seq, x.sell]), [[2, 'CRV'], [1, 'AAA']]);
+    assert.deepEqual(p.finalize.map((x) => x.symbol), ['CRV']);
+  }
+  // (b) an asset in the registry, (c) an asset in removal that is still in it: refused as before, nothing sent.
+  for (const [none, sym] of [[ASTER, 'ASTER'], [CRV, 'CRV']]) {
+    const { chain, ctx } = await setup([AAA, BBB, CRV, ASTER].filter((a) => a !== none));
+    if (none === CRV) assert.equal(chain.head.state.inRemoval[lc(CRV)], true);
+    const n0 = chain.sent.length;
+    await assert.rejects(stageAuctions(ctx), (e) => isRefused(e) && e.message.startsWith(`no loss anchor yet for ${sym} (UTC `));
+    assert.equal(chain.sent.length, n0);
+    assert.ok(!ctx.lines.some(isSkip));
+  }
+  // (d) no day band: no anchor is read, nothing is skipped or logged — a finalized leg included.
+  {
+    const { chain, ctx, asked } = await setup([], { dayBand: false });
+    chain.mine((st) => { st.balances[lc(CRV)][lc(V)] = 0n; });
+    chain.send(OWNER, { address: V, functionName: 'finalizeRemoval', args: [CRV] });
+    assert.deepEqual(await assetsWithoutLossAnchor(ctx, await readVault(ctx.reader, V)), []);
+    assert.deepEqual([asked, ctx.lines], [[], []]);
+  }
+});
+
+// (e) the change was never announced: ASTER, a planned add, never entered the registry and nothing is pending.
+for (const [order, trades] of [['the drain first', [T2, T1]], ['the buy of the add first', [T1, T2]]]) {
+  test(`day band: a planned add that never entered the registry is still asked for its loss anchor — with nothing pending the auctions stage is refused and nothing is sent (${order})`, async () => {
+    const chain = newChain();
+    const today = chain.head.timestamp / 86_400n;
+    const at = (d) => [REF_AAA, d, (d - 1n) * 86_400n];
+    chain.head.state.anchors = Object.fromEntries([AAA, BBB, CRV].map((a) => [lc(a), { cur: at(today), prev: at(today - 1n) }]));
+    const f = path.join(dir, 'plan.json');
+    savePlan(f, { ...basePlan(chain), trades });
+    const ctx = ctxFor(chain, f);
+    ctx.dayBand = true;
+    const v = await readVault(ctx.reader, V);
+    assert.deepEqual([BigInt(v.pendingRegistryChange), v.assets.some((a) => a.address === ASTER)], [0n, false]);
+    const n0 = chain.sent.length;
+    await assert.rejects(stageAuctions(ctx), (e) => isRefused(e) && e.message.startsWith('no loss anchor yet for ASTER (UTC '));
+    assert.equal(chain.sent.length, n0, 'nothing is sent');
+    assert.equal(chain.head.state.balances[lc(CRV)][lc(V)], 4_000n * U);
+    assert.ok(!ctx.lines.some((l) => /no loss anchor is asked for/.test(l)));
+  });
+}

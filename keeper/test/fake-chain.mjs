@@ -145,6 +145,9 @@ export class FakeChain {
         case 'isRegistryAsset': return st.registry.some((r) => lc(r) === x);
         case 'inRemoval': return !!st.inRemoval[x];
         case 'refPrice': return st.refPrice[x] ?? 0n;
+        // Day-band vault: st.anchors = { [asset lower]: { cur, prev } }, each [price, day, from].
+        case 'refAnchor': return st.anchors?.[x]?.cur ?? [0n, 0n, 0n];
+        case 'refAnchorPrev': return st.anchors?.[x]?.prev ?? [0n, 0n, 0n];
         case 'refPriceUpdatedAt': return st.refAt[x] ?? 0n;
         case 'navPerShare': return 10n ** 18n;
         case 'totalSupply': return 10n ** 21n;
@@ -301,7 +304,7 @@ export class FakeChain {
         if ((st.balances[lc(x)][lc(this.vault)] ?? 0n) !== 0n) throw revert('RemovalNotDrained');
         const i = st.registry.findIndex((r) => lc(r) === lc(x));
         st.registry[i] = st.registry[st.registry.length - 1]; st.registry.pop();
-        delete st.inRemoval[lc(x)]; delete st.refPrice[lc(x)]; delete st.refAt[lc(x)];
+        delete st.inRemoval[lc(x)]; delete st.refPrice[lc(x)]; delete st.refAt[lc(x)]; delete st.anchors?.[lc(x)];
         return [this.log('RemovalFinalized', { asset: x })];
       }
       default: throw revert(`fake vault: no function ${functionName}`);

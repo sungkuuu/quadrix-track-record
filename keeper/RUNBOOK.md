@@ -467,8 +467,14 @@ Every tool is a dry run unless `live` is ticked and `confirm` is `EXECUTE`.
   anchor, so an asset admitted on UTC day D is traded from D + 2 at the
   earliest: `day7` runs execute and first-prices on D, logs "auctions: not
   today" and stops without failing, and the `auctions` stage refuses ("no
-  loss anchor yet") until then. So two steps of "After the session" (2 and
-  3 below) come before the session, on main:
+  loss anchor yet") until then. The stage asks this of both legs of every
+  planned trade and of every asset in removal. One kind of leg is skipped,
+  and a log line names it: a leg that was in the registry when the plan was
+  made and is no longer in it at that read. `finalizeRemoval` deletes the
+  anchors of the asset it drops, so without the skip a re-run of the plan
+  that sold it would be refused every time.
+  Because an add is traded from D + 2 at the earliest, two steps of "After
+  the session" (2 and 3 below) come before the session, on main:
   1. On D, give the plan stage the same `mocks` input as the plan that
      announced (`keeper/mocks/{date}.json`) when the work order
      (`keeper/pending-registry-{index}.json`) has no address for an add; the

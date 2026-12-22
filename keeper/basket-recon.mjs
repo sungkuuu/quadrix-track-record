@@ -2240,18 +2240,35 @@ async function isDayBandVault(ctx) {
  * start price, from a post — and reverts StaleAnchor without one. An asset
  * admitted (or a vault deployed) on UTC day A has one from day A + 2 on — the
  * third UTC day — provided the daily mark posted it on A, A + 1 and A + 2.
- * Returns the traded assets (both legs of every planned trade, and every
- * removal still in the registry) that have none today; [] on a deployed
- * vault.
+ * Returns the assets that have none today, among both legs of every planned
+ * trade and every asset in removal; [] on a vault without a day band.
+ * One kind of leg is not asked for, and one log line names it: a leg that was
+ * in the registry when the plan was made (plan.registry) and is not in it at
+ * this read (`v.assets`). finalizeRemoval deletes the anchors of the asset it
+ * drops, so a re-run of the plan that sold it would be refused for good. No
+ * fill can have that leg: openAuction refuses a leg outside the registry
+ * (NotRegistryAsset), and an auction opened before the removal was finalized
+ * cannot be filled while the asset is out (its reference and its anchors are
+ * deleted). A planned leg that never entered the registry is asked for as
+ * before.
  */
 export async function assetsWithoutLossAnchor(ctx, v) {
   if (!(await isDayBandVault(ctx))) return [];
   const today = v.block.timestamp / 86_400n;
+  const inRegistry = new Set(v.assets.map((a) => getAddress(a.address)));
+  const plannedFrom = new Set((ctx.plan.registry ?? []).filter((r) => r.address).map((r) => getAddress(r.address)));
   const want = new Map();
+  const skipped = new Map();
+  const leg = (address, symbol) => {
+    if (!address) return;
+    const a = getAddress(address);
+    (!inRegistry.has(a) && plannedFrom.has(a) ? skipped : want).set(a, symbol);
+  };
   for (const t of ctx.plan.trades ?? []) {
-    if (t.sellAddress) want.set(getAddress(t.sellAddress), t.sell);
-    if (t.buyAddress) want.set(getAddress(t.buyAddress), t.buy);
+    leg(t.sellAddress, t.sell);
+    leg(t.buyAddress, t.buy);
   }
+  if (skipped.size) ctx.log(`  no loss anchor is asked for ${[...skipped].map(([address, symbol]) => `${symbol} ${address}`).join(', ')}: in the registry when the plan was made, not in it at block ${v.block.number} — the vault opens no auction with it`);
   for (const a of v.assets) if (a.inRemoval) want.set(a.address, ctx.plan.removes?.find((r) => r.address === a.address)?.symbol ?? a.onchainSymbol ?? a.address);
   const out = [];
   for (const [address, symbol] of want) {
@@ -2283,8 +2300,9 @@ export async function stageAuctions(ctx) {
     const symOf = (a) => [...plan.adds, ...plan.registry].find((x) => x.address && getAddress(x.address) === a.address)?.symbol ?? a.address;
     if (unposted.length) throw new Refused(`never posted since admission (committed price only): ${unposted.map(symOf).join(', ')} — run first-prices for the plan's adds (the daily mark posts the others) before trading`);
   }
-  // Day-band vault: no auction before every traded asset has a loss anchor
-  // (an auction opened earlier would only revert StaleAnchor at its fill).
+  // Day-band vault: no auction before every traded asset has a loss anchor (an
+  // auction opened earlier would only revert StaleAnchor at its fill); a leg
+  // that has left the registry since the plan is not asked for.
   const noAnchor = await assetsWithoutLossAnchor(ctx, v);
   if (noAnchor.length) throw new Refused(anchorWaitMessage(noAnchor, v));
   if (!v.biddingOpen) {
