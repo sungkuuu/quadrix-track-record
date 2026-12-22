@@ -306,44 +306,42 @@ auction is open:
    and the trade waits for the next UTC day (a failed cancel and a same-day
    re-run: below). That is the policy working; do not loosen it
    mid-rebalance. On a day-band vault our own fair fills can draw on it too,
-   since `lossAtRef` is
-   measured at yesterday's start prices: a fair fill books a loss when the
-   sell leg's reference fell against the buy leg's since then. Each fill's
-   loss is floored at 0; gains do not offset losses within the day. The
-   contract refuses a fill past the budget: the keeper's simulation of the
-   fill reverts with `DailyBudgetExceeded`, the fill is not sent, and the
-   auctions stage cancels the auction and stops at that step (the trade's
-   re-posts and its `openAuction` were sent). If that cancel fails, the
-   message says to treat the auction as still open: until its duration ends
-   or it is cancelled, any bidder the vault admits can fill it within the
-   budget left, anywhere left on its curve down to the floor. The keeper can
-   cancel it by hand with `cancelAuction`; a live re-run of the auctions
-   stage with the same plan cancels it too, once it is past the stage's
-   first checks. When another fill uses up the budget between the
+   since `lossAtRef` is measured at yesterday's start prices: a fair fill
+   books a loss when the sell leg's reference fell against the buy leg's
+   since then. Each fill's loss is floored at 0; gains do not offset losses
+   within the day. The contract refuses a fill past the budget: the keeper's
+   simulation of the fill reverts with `DailyBudgetExceeded`, the fill is not
+   sent, and the auctions stage cancels the auction and stops at that step
+   (the trade's re-posts and its `openAuction` were sent). If that cancel
+   fails, the message says to treat the auction as still open: until its
+   duration ends or it is cancelled, any bidder the vault admits can fill it
+   within the budget left, anywhere left on its curve down to the floor. The
+   keeper can cancel it by hand with `cancelAuction`; a live re-run of the
+   auctions stage with the same plan cancels it too, once it is past the
+   stage's first checks. When another fill uses up the budget between the
    simulation and the block, our fill is mined as a revert instead. If that
    fill was in this auction, the run records it and tries what is left, if
    anything (see "A race" below); otherwise the stage cancels the auction and
    stops at that step the same way. Once a fill of the day has fixed the
    base, what is left of the day's budget cannot grow that UTC day while
    `dailyLossBudgetBps` is unchanged and shares stay outstanding: the base
-   stays fixed and the day's booked loss only grows.
-   The start prices do not change within a UTC day either, so a re-run on
-   the same UTC day that opens this trade again (round 1 skips a trade with
-   a recorded fill) meets the same refusal there unless that
-   trade's own charge comes out smaller than at the refusal — for example
-   when shares were created in between (the charge is scaled per share) or
-   the fill lands a few bp higher in the fair window (it pays more). (A
-   refused fill fixes nothing: when it was the day's first, each try counts
-   the base again from the references fresh at that moment.) Wait for the
-   next UTC day and a plan made that day. Before an auction day, estimate
-   the session's loss at yesterday's start prices (each planned trade's sell
-   amount at the sell leg's start price less its buy amount at the buy
-   leg's, each floored at 0) against the day's budget: `dailyLossBudgetBps`
-   of `budgetValue`. The contract fixes `budgetValue` at the day's first
-   fill, at yesterday's start prices, and counts only the holdings whose
-   reference is then no older than `maxRefAge` and that have a loss anchor —
-   so the day's budget can be far below `dailyLossBudgetBps` of the whole
-   vault when few references are fresh at that fill.
+   stays fixed and the day's booked loss only grows. The start prices do not
+   change within a UTC day either, so a re-run on the same UTC day that opens
+   this trade again (round 1 skips a trade with a recorded fill) meets the
+   same refusal there unless that trade's own charge comes out smaller than
+   at the refusal — for example when shares were created in between (the
+   charge is scaled per share) or the fill lands a few bp higher in the fair
+   window (it pays more). (A refused fill fixes nothing: when it was the
+   day's first, each try counts the base again from the references fresh at
+   that moment.) Wait for the next UTC day and a plan made that day. Before
+   an auction day, estimate the session's loss at yesterday's start prices
+   (each planned trade's sell amount at the sell leg's start price less its
+   buy amount at the buy leg's, each floored at 0) against the day's budget:
+   `dailyLossBudgetBps` of `budgetValue`. The contract fixes `budgetValue` at
+   the day's first fill, at yesterday's start prices, and counts only the
+   holdings whose reference is then no older than `maxRefAge` and that have a
+   loss anchor — so the day's budget can be far below `dailyLossBudgetBps` of
+   the whole vault when few references are fresh at that fill.
 5. **Log every override** in the table below, as for the NAV keeper.
 
 The paper record does not wait for any of this: the level moves on day 0,
@@ -420,6 +418,84 @@ Every tool is a dry run unless `live` is ticked and `confirm` is `EXECUTE`.
 - **Fill size.** A fill takes the smaller of the auction amount and the
   vault's balance at that moment; a redemption in the window shrinks the fill
   instead of reverting it, and the unfilled rest is cancelled.
+- **Gas limits.** Every transaction `keeper/basket-recon.mjs` sends has a
+  fixed gas limit from its `GAS` table, and is simulated with that same
+  limit first (the other tools keep their own limits). A limit that is too
+  low for the vault's state now refuses before that call is sent: "… is not
+  sent — simulated as … with its gas limit N it fails (…), and without a
+  limit it passes; the node estimates M gas for it". The run does not raise
+  a limit. When M is above N, raise that call's line in `GAS` above the
+  estimate with room to spare (the table keeps at least 1.4 times the
+  largest number measured), change the value that
+  `keeper/test/recon-gas-limit.test.mjs` pins with it, and, once that change
+  is on main, start the stage as a new run ("Re-run jobs" checks out the
+  failed run's commit: the old limit and the old plan file). When the
+  message gives no estimate, or one that is not above N, the first failure
+  may be the node's and not the limit's: run the stage again first. "… would
+  revert as … — NAME" is the contract's own refusal: the call fails without
+  the limit too, and raising `GAS` does not help. "… would fail as … with
+  its gas limit N — …; whether the contract refuses it or the limit is too
+  low could not be read" means the simulation with the limit failed — the
+  call failed, or the node refused that request too; the reason is in the
+  message — and the simulation without the limit settled nothing (no node
+  ran it, or the node's answer was an error of its own): run the stage
+  again. If it stops there again and the reason reads as out of gas or as a
+  revert without a name, raise that call's line in `GAS`. When the refused
+  call is a fill, the stage cancels its auction before it stops, as for any
+  refused fill; the re-posts and the `openAuction` before it were sent. When
+  the refused call is a re-post that follows the `openAuction`, the stage
+  stops with the auction open: until its duration ends or it is cancelled,
+  any bidder the vault admits can fill it. A live re-run of the auctions
+  stage with the same plan cancels it, once it is past the stage's first
+  checks; the keeper can also cancel it by hand with `cancelAuction`. A dry
+  run does not check the fill's limit: it does not simulate the fill, whose
+  auction is not open. Two cases are not refused before the send: a call
+  without a return value (every call of the tool but `openAuction`, `fill`
+  and `approve`) whose simulation with the limit is answered by a node that
+  has not got the block yet, and a call whose need grows between its
+  simulation and the block it is mined in (a fill simulated before 00:00 UTC
+  and mined after it can be the new day's first). A transaction that passed
+  its simulation and is mined as a revert with `gasUsed` at its limit — all
+  of it, or all but the 1/64 a failed inner call hands back — reads
+  "reverted on chain (…) — out of gas: …": the vault's rules did not refuse
+  it, and the fix is the same. When a run stopped before it recorded the
+  receipt of such a transaction, the next run that has its plan file (a job
+  that was cancelled, or stopped at GitHub's 6-hour limit, commits none)
+  logs "earlier tx … was mined in block …, reverted (out of gas: it used its
+  gas limit of N)" and goes on: the transaction changed nothing on chain,
+  and the stage makes the call again (a fill in a new auction), simulated
+  with the limit first. Each `sent` entry records the limit (`gasLimit`).
+  The dearest call is the first fill of a UTC day on a day-band vault: it
+  fixes the day's loss budget, so it reads every registry asset and prices
+  every holding whose reference is no older than `maxRefAge` at its loss
+  anchor — about 17,700 gas for each holding that was also posted that day,
+  about 10,500 for a holding whose reference is older, about 8,200 for an
+  asset the vault does not hold. Measured on a fork of GIWA Sepolia on
+  2026-12-22 (qX20, day-band vault, mock tokens); "needs" is the lowest gas
+  limit the call passes with: the gas it uses, plus the refund where the
+  call earns one (a full fill, an execute, a finalize).
+
+  | Call | State | Needs | `GAS` |
+  | --- | --- | --- | --- |
+  | fill, first of the day | 21 assets, every reference fresh and posted that day; the vault's first fill; the buy asset not yet held; a bidder without the sell token and with a finite allowance; a loss booked | 591,693 | 897,000 |
+  | fill, first of the day | 20 assets, all held, every reference fresh and posted that day; the vault's first fill; a bidder without the sell token; a loss booked | 555,214 | 870,000 |
+  | fill, first of the day | 21 assets, 70 minutes after the mark: only the two legs fresh; the vault's first fill; the buy asset held, one other asset not; no loss booked; a bidder that holds the sell token | 396,721 | 897,000 |
+  | fill, later the same day | 20 assets; the day's first booked loss; the buy asset held; a bidder that holds the sell token | 144,010 | 870,000 |
+  | setRefPrice | an asset's first reference, 1% away from its committed price | 106,557 | 160,000 |
+  | setRefPrice | the first post of an asset's second day, the price unchanged on both days; the first post of a later day, the price changed | 89,457; 60,869 | 160,000 |
+  | setRefPrice | a re-post the same day, the price unchanged | 41,382 | 160,000 |
+  | openAuction | the vault's first auction; a later one | 150,235; 133,135 | 220,000 |
+  | cancelAuction | | 32,605 | 220,000 |
+  | executeRegistryChange | one add, one remove | 122,493 | 240,000 |
+  | announceRegistryChange | one priced add, one remove | 112,411 | 275,000 |
+  | finalizeRemoval | 21 assets, the asset at index 8 | 105,025 | 304,000 |
+
+  A post that changes the price needs 2,800 more than one that keeps it
+  (103,757 and 106,557 for a first reference; 58,069 and 60,869 for the
+  first post of a later day); a changed price was not measured on an asset's
+  second day or on a re-post the same day. A vault with other code or other
+  tokens needs its own measurement before its first session: on a fork, the
+  lowest gas limit each call in `GAS` passes with.
 - **Announce checks.** The announce stage refuses a tuple with the same
   address twice (in adds, in removes, or in both — the contract accepts it at
   announce and refuses it at execute forever) and any add or remove whose
@@ -470,9 +546,9 @@ Every tool is a dry run unless `live` is ticked and `confirm` is `EXECUTE`.
   loss anchor yet") until then. The stage asks this of both legs of every
   planned trade and of every asset in removal. One kind of leg is skipped,
   and a log line names it: a leg that was in the registry when the plan was
-  made and is no longer in it at that read. `finalizeRemoval` deletes the
-  anchors of the asset it drops, so without the skip a re-run of the plan
-  that sold it would be refused every time.
+  made and is no longer in it when the stage reads the vault.
+  `finalizeRemoval` deletes the anchors of the asset it drops, so without
+  the skip a re-run of the plan that sold it would be refused every time.
   Because an add is traded from D + 2 at the earliest, two steps of "After
   the session" (2 and 3 below) come before the session, on main:
   1. On D, give the plan stage the same `mocks` input as the plan that
@@ -494,7 +570,9 @@ Every tool is a dry run unless `live` is ticked and `confirm` is `EXECUTE`.
      `maxFillLossBps` 100 and the keeper's default 10 bp fair window): the
      day's loss budget counts only the holdings whose reference is no older
      than `maxRefAge` at the day's first fill, and the session re-posts only
-     the two legs of each trade.
+     the two legs of each trade. That first fill is also the dearest
+     transaction of the session, and dearest when every reference is fresh
+     (**Gas limits** above).
 - **Rehearsal.** `node keeper/rehearse-day7.mjs --date <today>` forks GIWA
   Sepolia on a local anvil and runs the day's real work orders through every
   tool above (set-bidder, deploy-mocks, plan, draft, announce with its
@@ -504,7 +582,10 @@ Every tool is a dry run unless `live` is ticked and `confirm` is `EXECUTE`.
   time → PENDING), a third party executing first, and a run with no
   interference against the tool as it was before K (`--main-recon <file>`).
   Local only — it refuses to run under Actions. It needs the day's
-  `keeper/cache/` (run the planner once first).
+  `keeper/cache/` (run the planner once first). At present (2026-12-22) it
+  stops at an import: it copies `basket-recon.mjs` without two modules that
+  file has loaded since 2026-11-16 and 2026-12-07 (`nonce-race.mjs`,
+  `basket-mark.mjs`).
 
 ### Two vault shapes — announce with or without first prices (2026-10-13)
 
@@ -605,19 +686,20 @@ rules (`keeper/readback.mjs`):
   none either — reads are at `latest` as before (a dry run of a fresh plan
   never leaves that path).
 - **What was sent is on disk before anything else is read.** `basket-recon`
-  appends each transaction hash to the plan's `sent` list and saves the plan
-  the moment the RPC returns the hash (before waiting for the receipt), then
-  completes the entry (block, status) from the receipt. After a successful
-  receipt nothing throws until the stage has saved its record: the block's
-  time is read at the receipt's block within the bound and is `null` if it
-  cannot be (announce then takes `at` = eta − 7 days, exact by construction);
-  the stage records announce / execute / first price / fill / finalize from
-  the receipt and its events, saves, and only then reads to check. A failed
-  check stops the run with the record already in the plan file, which the
-  workflow commits after a failed stage too. The auction id is the one in the
-  open's `AuctionOpened` event, not `auctionCount` read before the open.
-  `set-bidder` prints the hash when sent and writes its `bidder-log.jsonl`
-  line (with `null` for a read that never answered) before it stops.
+  appends each transaction hash, with the gas limit it is sent with, to the
+  plan's `sent` list and saves the plan the moment the RPC returns the hash
+  (before waiting for the receipt), then completes the entry (block, status)
+  from the receipt. After a successful receipt nothing throws until the
+  stage has saved its record: the block's time is read at the receipt's
+  block within the bound and is `null` if it cannot be (announce then takes
+  `at` = eta − 7 days, exact by construction); the stage records announce /
+  execute / first price / fill / finalize from the receipt and its events,
+  saves, and only then reads to check. A failed check stops the run with the
+  record already in the plan file, which the workflow commits after a failed
+  stage too. The auction id is the one in the open's `AuctionOpened` event,
+  not `auctionCount` read before the open. `set-bidder` prints the hash when
+  sent and writes its `bidder-log.jsonl` line (with `null` for a read that
+  never answered) before it stops.
 
 **A re-run after a stop right after a mined transaction.** Every run first
 settles the plan's `sent` entries that have no receipt: mined → completed, and
@@ -635,60 +717,66 @@ mined the chain-side records below pick it up. Then, per stage:
 | announce mined, not in `plan.announce` | the pending change hashes to the plan's tuple → **adopted** into `plan.announce` (`adopted: true`; tx from `sent` or the `RegistryChangeAnnounced` log since the plan's block), nothing sent, exit 0 — the day-7 planner then carries it. Another change pending → REFUSED as before. This change pending and recorded → REFUSED "already pending and recorded" (nothing to send). |
 | execute mined, not in `plan.execute` | nothing pending and the registry holds the change → recorded from `sent` or the `RegistryChangeExecuted` log (signer = keeper, `byThirdParty: false`), as for a third party's execute; first-prices follows. Recorded but without `assetCount` (the check never answered) → "already executed", continues. |
 | first price mined, not in `plan.firstPrices` | the chain reference equals the plan's first price → **recorded** (`adopted: true`, tx from `sent` or `RefPricePosted`), not posted again. |
-| openAuction mined, not filled | the auctions stage **cancels** every auction opened since the plan's block that is still open before it opens anything (a dry run prints it). |
+| openAuction mined, not filled | the auctions stage, once it is past its first checks, **cancels** every auction opened since the plan's block that is still open before it opens anything (a dry run prints it). |
 | same-value re-post mined | nothing to record; the trade is re-read and re-posted from the chain. |
 | fill mined, not in `plan.fills` | **recorded, never traded again**: matched to the planned round-1 trade with the same sell/buy pair (the planner never repeats a pair), so round 1 skips it; two planned trades with that pair → REFUSED (record it in `plan.fills` by hand); no planned pair → recorded as `adopted-<auction id>` (residual rounds and re-drains are computed from live balances). Under `fair`/`open` an adopted fill of our bidder with a loss at the current references (`lossAtRef` ≠ 0; on a day-band vault `lossAtCurrentRef` ≠ 0 — see HALT below), or a planned one outside the fair window under `fair`, → HALT after it is recorded, as a fill made now would; a fill by another bidder is recorded `external: true` and held to the contract's curve only (next section). A drain whose finalize did not run is finalized by the sweep after round 1. |
 | cancelAuction mined | nothing to record (the trade reopens from live balances; an orphan is closed). |
 | finalizeRemoval mined, not in `plan.finalize` | **recorded** from `RemovalFinalized` by the auctions, finalize or verify stage, so verify's asset count matches. |
 | setBidder mined, not logged | the chain already says `allowed` → nothing sent. setBidder emits no event, so the line cannot be rebuilt: take the hash from the run's log (printed when sent) and add the line by hand. |
-| any stage, and the day's mark has moved a reference since the plan | the plan sized its auctions at the references it read (`chainRefAtPlan`). The auctions stage first records the earlier run's fills and finalizes and cancels what it left open (rows above), then **REFUSED** "reference(s) moved since the plan sized its auctions"; `day7` refuses before it sends execute. Make a new plan after the mark and dispatch again — after execute, with `reweight_block` (the new plan sees no add; "Someone else executed" for the work-order file). The new plan reads the balances the earlier run left, so nothing is traded twice. |
-| the job stopped by GitHub's 6-hour job limit (one auction takes about 20 minutes on the public chain: a 22-auction qX20 session is about 7.3 hours) | the runner is terminated, so the plan file is **not** committed: main holds the plan stage's version, with none of the stopped job's records. **Dispatch the same stage again with that plan before making any new plan.** The same UTC day: `day7` (or `auctions`) records every fill and finalize of the stopped job from the chain, cancels the auction it left open, and trades only what is left — or, if the mark moved a reference meanwhile, records all that and then refuses (row below); its commit keeps the records. A later UTC day: `auctions` and `day7` refuse the old plan before they read anything, so dispatch `verify` first — it records the stopped job's fills and finalizes into the old plan and is committed even when its weight checks fail — then the new plan with `reweight_block`. A new plan made first overwrites the same day's plan file and reads only from its own block, so the stopped job's fills would be in no plan file. Rehearsed with `keeper/rehearse-day7.mjs --stop-resume` (second review of the planner change): the same-day re-run, the re-run refused after a moved reference and the resume with `reweight_block`, and the dry-run `verify` that records; a real 6-hour termination on GitHub is not. |
+| any stage, and the day's mark has moved a reference since the plan | the plan sized its auctions at the references it read (`chainRefAtPlan`). The auctions stage, once it is past its first checks, records the earlier run's fills and finalizes and cancels what it left open (rows above), then **REFUSED** "reference(s) moved since the plan sized its auctions"; `day7` refuses before it sends execute. Make a new plan after the mark and dispatch again — after execute, with `reweight_block` (the new plan sees no add; "Someone else executed" for the work-order file). The new plan reads the balances the earlier run left, so nothing is traded twice. |
+| the job stopped by GitHub's 6-hour job limit (one auction takes about 20 minutes on the public chain: a 22-auction qX20 session is about 7.3 hours) | the runner is terminated, so the plan file is **not** committed: main holds the plan stage's version, with none of the stopped job's records. **Dispatch the same stage again with that plan before making any new plan.** The same UTC day: `day7` (or `auctions`), once it is past its first checks, records every fill and finalize of the stopped job from the chain, cancels the auction it left open, and trades only what is left — or, if the mark moved a reference meanwhile, records all that and then refuses (row above); its commit keeps the records. A later UTC day: `auctions` and `day7` refuse the old plan before they read anything, so dispatch `verify` first — it records the stopped job's fills and finalizes into the old plan and is committed even when its weight checks fail — then the new plan with `reweight_block`. A new plan made first overwrites the same day's plan file and reads only from its own block, so the stopped job's fills would be in no plan file. Rehearsed with `keeper/rehearse-day7.mjs --stop-resume` (second review of the planner change): the same-day re-run, the re-run refused after a moved reference and the resume with `reweight_block`, and the dry-run `verify` that records; a real 6-hour termination on GitHub is not. |
 
 Known limits: a re-run that finds a fill matching two planned trades, a
-`sent` entry with no receipt, or a HALT on an adopted fill stops and says what
-to check — none of them proceeds in that run. A HALT on a fill comes after
-the fill is recorded in `plan.fills` (in a live run, and in a `verify` run
-even when it is a dry run; a dry run of another stage does not record it),
-so a re-run does not judge that fill again and goes on: do the check
+`sent` entry with no receipt, or a HALT on an adopted fill stops and says
+what to check — none of them proceeds in that run. A HALT on a fill comes
+after the fill is recorded in `plan.fills` (in a live run, and in a `verify`
+run even when it is a dry run; a dry run of another stage does not record
+it), so a re-run does not judge that fill again and goes on: do the check
 before re-running. One kind of recorded fill is judged again: on a day-band
-vault, a fill whose `lossAtCurrentRef` is null or absent. The finalize and
-verify stages, and the auctions stage only once it is past its first checks,
-read the references at its block again, after they have gone through the
-fills not yet in `plan.fills` (a run that stops before that leaves the
-record as it is). When both are read and neither is 0, `refSell`, `refBuy`
-and `lossAtCurrentRef` are filled in (a dry run of auctions or finalize only
-prints them) and the fill is held to the HALT rule below; otherwise the
-record stays as it is, a log line names the fill, and the run goes on.
-On a day-band vault the keeper reads `refPrice` of
-both legs at the end of the fill's block (an `eth_call` pinned at that
-block). These are the references the fill used unless one changed later in
-that block: a `RefPricePosted` of either leg after the fill (the daily mark
-signs with the same key as the keeper's re-posts) can make
-`lossAtCurrentRef` differ from the loss at the references the fill used, and
-`finalizeRemoval` deletes the removed asset's reference (it then reads 0 and
+vault, a fill that has its `fillTx` and whose `lossAtCurrentRef` is null or
+absent. The finalize and verify stages, and the auctions stage only once it
+is past its first checks, read the references at its block again, after they
+have gone through the fills not yet in `plan.fills` (a run that stops before
+that leaves the record as it is). When both are read and neither is 0,
+`refSell`, `refBuy` and `lossAtCurrentRef` are filled in (a dry run of
+auctions or finalize only prints them) and the fill is held to the HALT rule
+below; otherwise the record stays as it is, a log line names the fill, and
+the run goes on. On a day-band vault the keeper reads `refPrice` of both
+legs at the end of the fill's block (an `eth_call` pinned at that block).
+These are the references the fill used unless one changed later in that
+block: a `RefPricePosted` of either leg after the fill (the daily mark signs
+with the same key as the keeper's re-posts) can make `lossAtCurrentRef`
+differ from the loss at the references the fill used, and `finalizeRemoval`
+deletes the removed asset's reference (it then reads 0 and
 `lossAtCurrentRef` is recorded null, unknown). Check such a fill, and any
 fill recorded with `lossAtCurrentRef` null, by hand: for each leg, look in
 the fill's block for a `RefPricePosted` of that leg — the last one before
 the fill is the price the fill used; if none comes before the fill, read
 `refPrice` at the block before. The fill lost nothing at the current
-references when `buyPaid × refPrice(buy)` is not
-below `sellTaken × refPrice(sell)`. A transaction nonce read from a lagging
-node can be stale; a send it refuses as "nonce too low" is retried by
+references when `buyPaid × refPrice(buy)` is not below
+`sellTaken × refPrice(sell)`. A transaction nonce read from a lagging node
+can be stale; a send it refuses as "nonce too low" is retried by
 `sendNonceSafe`, and one it accepts but never mines ends as a `sent` entry
 without a receipt (REFUSED on the next run until it is looked up).
 
 **Rehearsal.** `node keeper/test/rehearse-readback.mjs --date <today> --index
-qdefi --main-recon <basket-recon.mjs as on main> --stop-variant` forks GIWA
+qdefi --main-recon <an earlier basket-recon.mjs> --stop-variant` forks GIWA
 Sepolia and runs announce → 7 days → re-plan → mark → day7 (the keeper bids)
 through `keeper/test/lag-proxy.mjs`, once with no lag and once lagging (after
 every receipt the next reads of each read method come from a node one block
 behind: stale, empty, not found, in turn), with block times fixed, and
 requires the same plan records, the same mined transactions and the same
-vault state. The tool on main through the same lagging proxy loses the
-announcement, and with no lag it sends exactly what this tool sends.
+vault state. `--main-recon` adds an earlier version of the tool. One from
+before the read-back of 2026-10-01 lost the announcement through the same
+lagging proxy (next to today's `basket-plan.mjs` it cannot announce). The one
+from before the `GAS` table of 2026-12-22 sends, with no lag, the same
+transactions as this tool but for the gas limits of `setRefPrice` and `fill`.
 `--stop-variant` adds a node that goes dark for 40 s right after the fill's
 receipt (the run stops, fill recorded) and a re-run on the clean node, which
-must finish with the same transactions and vault state as the clean run. Unit tests: `node --test keeper/test/*.test.mjs`
+must finish with the same transactions and vault state as the clean run.
+At present (2026-12-22) this script stops at an import too: its copy of the
+tool lacks the same two modules as that of `keeper/rehearse-day7.mjs`.
+Unit tests: `node --test keeper/test/*.test.mjs`
 (`readback-helpers`, `recon-readback`, `set-bidder-readback`; other bidders: `recon-external-fills`).
 
 ### Other bidders on the vault (2026-10-13)
@@ -725,19 +813,23 @@ vault, not as errors:
   (a missed fair window, nothing left to sell, the unfilled rest after a
   partial fill of ours, an auction a re-run finds left open). A live run of
   the auctions stage also cancels our auction, if it is still open, before
-  these stops: a fourth lost race in a row; a HALT on a fill it has just made
-  that took less than the auction had left; a HALT on a fill it finds in the
-  auction (see HALT below); and a fill of ours that lost no race and either
-  failed in the simulation or was mined as a revert. (A send that fails or
-  brings no receipt, a simulation no node ran within the read bound, and a
-  failed read of the auction after a fill that may have lost a race stop the
-  run without a cancel.) After every cancel the auction is read again at a
-  block ≥ the cancel's and fills by others are recorded; a live re-run of the
-  auctions stage with the same plan, once it is past the stage's first
-  checks, cancels what was left open before it records any fill or stops on a
-  HALT (the finalize and verify stages cancel no auction). A missed window
-  reopens only what the auction had left; nothing left → the trade is done (a
-  drain then finalizes).
+  these stops: a fourth lost race in a row; a HALT on a fill it has just
+  made that took less than the auction had left; a HALT on a fill it finds
+  in the auction (see HALT below); and a fill of ours that lost no race and
+  either failed in the simulation (the vault refuses it, its gas limit is
+  too low, or it failed with the limit and the cause is not known — **Gas
+  limits**) or was mined as a revert. (Other stops come without a cancel,
+  among them: a send that fails or brings no receipt, a simulation that no
+  node ran at all within the read bound, a reference found moved before the
+  re-posts that follow the `openAuction`, one of those re-posts refused or
+  mined as a revert, and a failed read of the auction after a fill that may
+  have lost a race.) After every cancel the auction is read again at a block ≥
+  the cancel's and fills by others are recorded; a live re-run of the auctions
+  stage with the same plan, once it is past the stage's first checks, cancels
+  what was left open before it records any fill or stops on a HALT (the
+  finalize and verify stages cancel no auction). A missed window reopens only
+  what the auction had left; nothing left → the trade is done (a drain then
+  finalizes).
 - **HALT.** Our bidder keeps the fill policy (fair window, no loss at the
   current references). On a vault without a day band that loss is the
   event's `lossAtRef`. On a day-band vault `lossAtRef` is measured at

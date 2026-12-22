@@ -16,6 +16,15 @@
  * (the hardened source: announce takes addRefPrices and writes them,
  * adds/removes strictly ascending, every setRefPrice banded). getCode answers
  * a stand-in code carrying that shape's selector and event topic.
+ *
+ * Gas is modelled only when `gasNeed` is set (opt-in): it says what a call
+ * needs when it is simulated, estimated or sent, and a call with a lower gas
+ * limit then fails as a node fails it — an "out of gas" answer to eth_call,
+ * "gas required exceeds allowance" to eth_estimateGas, a mined revert that
+ * used its limit. Unset, any limit passes and a receipt reports 50,000. An
+ * ESTIMATE capped below the need is refused, as anvil and the public node
+ * refuse one sent raw (viem would leave the cap out of the request), so that
+ * a test can show that the keeper never passes one.
  */
 import { encodeEventTopics, encodeAbiParameters, getAddress, keccak256, toHex, maxUint256, BlockNotFoundError } from 'viem';
 import { VAULT_ABI, SHAPE_MARKERS } from '../basket-plan.mjs';
@@ -76,6 +85,12 @@ export class FakeChain {
     // lossToday past this. null: no budget.
     this.lossCap = null;
     this.strictRefAge = false; // opt-in: fill reverts RefPriceStale like v3.1 (off: the older tests' earlier-run fills use references aged by the 7-day delay)
+    // Opt-in: (call, 'simulate' | 'estimate' | 'send') => the gas it needs, or
+    // null (not modelled for that call).
+    this.gasNeed = null;
+    this.gasLeftOnOog = 0n; // what a transaction that runs out of gas hands back (a failed inner call returns up to 1/64)
+    this.simulated = [];    // every simulateContract call: { functionName, gas, blockNumber }
+    this.estimated = [];    // every estimateContractGas call, the same
     const state = {
       owner: getAddress(owner), keeper: getAddress(keeper), registry: [], inRemoval: {}, refPrice: {}, refAt: {},
       balances: {}, decimals: {}, symbols: {}, faucet: {}, pending: ZERO32, eta: 0n, auctions: [], biddingOpen: false, bidders: {},
@@ -315,14 +330,17 @@ export class FakeChain {
   send(from, call) {
     const hash = keccak256(toHex(`tx-${this.sent.length}-${call.functionName}-${Math.random()}`));
     let logs; let status = 'success';
+    const need = this.gasNeed?.(call, 'send') ?? null;
+    const oog = need != null && call.gas != null && call.gas < need;
     const { blk } = this.mine((st, b) => {
+      if (oog) { status = 'reverted'; logs = []; return logs; }
       try { logs = this.apply(st, b, from, call); } catch { status = 'reverted'; logs = []; }
       return logs;
     });
     blk.txs.push(hash);
     const withMeta = logs.map((l, i) => ({ ...l, blockNumber: blk.number, transactionHash: hash, logIndex: this.logs.length + i, blockHash: keccak256(toHex(`b${blk.number}`)), transactionIndex: 0, removed: false }));
     this.logs.push(...withMeta);
-    const receipt = { transactionHash: hash, blockNumber: blk.number, status, gasUsed: 50_000n, logs: withMeta, from: getAddress(from), to: getAddress(call.address) };
+    const receipt = { transactionHash: hash, blockNumber: blk.number, status, gasUsed: oog ? call.gas - this.gasLeftOnOog : need ?? 50_000n, logs: withMeta, from: getAddress(from), to: getAddress(call.address) };
     this.receipts.set(lc(hash), receipt);
     this.txs.set(lc(hash), { hash, from: getAddress(from), to: getAddress(call.address), blockNumber: blk.number, input: call });
     this.sent.push({ hash, from: getAddress(from), to: getAddress(call.address), functionName: call.functionName, args: call.args ?? [], gas: call.gas });
@@ -356,9 +374,10 @@ export class FakeChain {
         return contracts.map((c) => self.read(c, b.state, b));
       },
       async simulateContract(p) {
+        self.simulated.push({ functionName: p.functionName, gas: p.gas ?? null, blockNumber: p.blockNumber ?? null });
         const m = self.nodeFor('simulateContract');
         self.lastSimulateMode = m;
-        const req = { request: { abi: p.abi, address: p.address, args: p.args, functionName: p.functionName, account: p.account, ...(p.blockNumber != null ? { blockNumber: p.blockNumber } : {}) }, result: undefined };
+        const req = { request: { abi: p.abi, address: p.address, args: p.args, functionName: p.functionName, account: p.account, ...(p.gas != null ? { gas: p.gas } : {}), ...(p.blockNumber != null ? { blockNumber: p.blockNumber } : {}) }, result: undefined };
         // 'null': op-reth at a block it has not got answers eth_call null, and
         // viem reads that as the empty return of a function without outputs —
         // the call "passes" without having run (a function with outputs errors).
@@ -370,19 +389,24 @@ export class FakeChain {
         const st = clone(b.state);
         const sim = { number: b.number + 1n, timestamp: b.timestamp + 1n };
         self.apply(st, sim, p.account, p);
-        return { request: { abi: p.abi, address: p.address, args: p.args, functionName: p.functionName, account: p.account, ...(p.blockNumber != null ? { blockNumber: p.blockNumber } : {}) }, result: undefined };
+        const need = self.gasNeed?.(p, 'simulate') ?? null;
+        if (need != null && p.gas != null && p.gas < need) throw Object.assign(rpcError(`out of gas: gas required exceeds: ${p.gas}`), { shortMessage: 'Transaction creation failed.' }); // as viem reports the public node's answer
+        return req;
       },
       // eth_estimateGas: a node without the block errors "block not found"
       // (op-reth, measured 2026-10-05); with it, the call runs — a revert
       // throws, a success answers a number. It shares simulateContract's lag
       // (the same node answers both), without using up a lagging answer.
       async estimateContractGas(p) {
+        self.estimated.push({ functionName: p.functionName, gas: p.gas ?? null, blockNumber: p.blockNumber ?? null });
         const lagging = self.lastSimulateMode != null && self.lastSimulateMode !== 'ok';
         if (lagging && p.blockNumber != null && BigInt(p.blockNumber) > self.head.number - 1n) throw rpcError(`block not found: 0x${BigInt(p.blockNumber).toString(16)}`);
         const b = self.at(p.blockNumber, 'ok', p.functionName);
         const st = clone(b.state);
         self.apply(st, { number: b.number + 1n, timestamp: b.timestamp + 1n }, p.account, p);
-        return 100_000n;
+        const need = self.gasNeed?.(p, 'estimate') ?? null;
+        if (need != null && p.gas != null && p.gas < need) throw rpcError(`gas required exceeds allowance (${p.gas})`);
+        return need ?? 100_000n;
       },
       async waitForTransactionReceipt({ hash }) {
         if (self.receiptFails > 0) { self.receiptFails--; throw new Error('Timed out while waiting for transaction'); }

@@ -13,7 +13,7 @@ import path from 'node:path';
 import { getAddress, keccak256, toHex } from 'viem';
 import { savePlan, loadPlan, toRefPrice, readVault } from '../basket-plan.mjs';
 import { READ_TIMING } from '../readback.mjs';
-import { runTrade, reconcileSession, fillHalt, ourBidders, curveFactorAt, lossAtCurrentRef, assetsWithoutLossAnchor, stageAuctions } from '../basket-recon.mjs';
+import { runTrade, reconcileSession, fillHalt, ourBidders, curveFactorAt, lossAtCurrentRef, assetsWithoutLossAnchor, stageAuctions, GAS } from '../basket-recon.mjs';
 import { FakeChain } from './fake-chain.mjs';
 
 READ_TIMING.stepMs = 2;
@@ -283,6 +283,7 @@ test('curve: an external fill below fair but on the curve (9,950 bp, lossAtRef >
     await assert.rejects(runTrade(ctx, await readVault(ctx.reader, V), T1, 1), /HALT: external fill .* booked lossAtRef 123 at factor 100\d\d .*; auction 0 is cancelled$/);
     assert.ok(!calls(chain, n0).includes('fill@ours'), 'our fill is not sent after the HALT');
     assert.equal(calls(chain, n0).at(-1), 'cancelAuction', 'the auction is cancelled before the run stops');
+    assert.equal(chain.sent.at(-1).gas, GAS.openAuction, 'cancelAuction is sent with the limit of openAuction');
     const u = chain.head.state.auctions[Number(lastId(chain))];
     assert.deepEqual([u.open, u.remaining], [false, 50n * U], 'no one can fill the rest while the run is stopped');
     const p = loadPlan(f);
@@ -439,10 +440,10 @@ test('race on a lagging node: our fill is refused (CapExceeded) at a block that 
     if (c.functionName === 'curveFactorBps' && !filledExt) { filledExt = true; fillBy(chain, EXT, c.args[0], 40n * U); }
     return out;
   };
-  // Our simulation sees it and is refused; the reads after it are answered by a node one block behind.
+  // Our simulation sees it and is refused, with the gas limit and without; the reads after the second are answered by a node one block behind.
   ctx.pc.simulateContract = async (p) => {
     try { return await origSim(p); } catch (e) {
-      if (p.functionName === 'fill' && !armed) { armed = true; chain.lagModes = ['stale']; chain.lagNow(2); }
+      if (p.functionName === 'fill' && p.gas == null && !armed) { armed = true; chain.lagModes = ['stale']; chain.lagNow(2); }
       throw e;
     }
   };
@@ -533,6 +534,7 @@ test('re-run with an orphan: the auction an earlier run left open is cancelled b
     const n0 = chain.sent.length;
     await assert.rejects(reconcileSession(ctx, await readVault(ctx.reader, V), { cancelOrphans: true, halt: true }), /HALT: adopted fill 0x[0-9a-f]+ landed at factor 10\d\d\d, outside \[10000, 10010\]/);
     assert.deepEqual(calls(chain, n0), ['cancelAuction'], 'the orphan is cancelled before the HALT');
+    assert.equal(chain.sent.at(-1).gas, GAS.openAuction, 'cancelAuction is sent with the limit of openAuction');
     assert.equal(chain.head.state.auctions[Number(id)].open, false);
     assert.deepEqual(loadPlan(f).fills.map((x) => [x.seq, x.round, x.bidder, x.external]), [[1, 1, OWNER, false]], 'recorded before the HALT');
   }

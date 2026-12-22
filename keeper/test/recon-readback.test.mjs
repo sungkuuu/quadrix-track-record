@@ -15,7 +15,7 @@ import path from 'node:path';
 import { getAddress } from 'viem';
 import { savePlan, loadPlan, toRefPrice, readVault, referenceGuardNote, firstPriceGateNote } from '../basket-plan.mjs';
 import { READ_TIMING } from '../readback.mjs';
-import { stageAnnounce, stageExecute, stageFirstPrices, stageAuctions, stageFinalize, stageVerify, settleSent, requireNothingPending, reconcileSession, runTrade, call, requireSizingBeforeExecute, runDay7 } from '../basket-recon.mjs';
+import { stageAnnounce, stageExecute, stageFirstPrices, stageAuctions, stageFinalize, stageVerify, settleSent, requireNothingPending, reconcileSession, runTrade, call, requireSizingBeforeExecute, runDay7, GAS } from '../basket-recon.mjs';
 import { FakeChain, ZERO32 } from './fake-chain.mjs';
 
 READ_TIMING.stepMs = 2; // the bound stays 30 s of fake waits; each wait is 2 ms here
@@ -619,6 +619,7 @@ test('day 7 end to end on a lagging node (execute → first prices → auctions 
     return {
       chain, ctx,
       sent: chain.sent.slice(n0).map((x) => `${x.functionName}(${x.args.map(String).join(',')})`),
+      gas: chain.sent.slice(n0).map((x) => x.gas),
       records: scrub({ execute: p.execute, firstPrices: p.firstPrices, fills: p.fills, finalize: p.finalize, verify: { ...p.verify, at: undefined }, sent: p.sent }),
     };
   };
@@ -627,6 +628,9 @@ test('day 7 end to end on a lagging node (execute → first prices → auctions 
   assert.deepEqual(lag.sent, clean.sent);
   assert.deepEqual(lag.records, clean.records);
   assert.deepEqual(clean.sent.map((x) => x.split('(')[0]), ['executeRegistryChange', 'setRefPrice', 'setRefPrice', 'setRefPrice', 'openAuction', 'setRefPrice', 'setRefPrice', 'fill', 'setRefPrice', 'setRefPrice', 'openAuction', 'setRefPrice', 'setRefPrice', 'fill', 'finalizeRemoval']);
+  // One add and one remove; the first price; two trades of a four-asset vault; the finalize, sized two assets above the count.
+  const tradeGas = [GAS.post, GAS.post, GAS.openAuction, GAS.post, GAS.post, GAS.fill(4)];
+  assert.deepEqual(clean.gas, [GAS.execute(2), GAS.post, ...tradeGas, ...tradeGas, GAS.finalize(4 + 2)]);
   assert.deepEqual(clean.records.verify.fails, []);
   assert.ok(lag.ctx.lines.filter((l) => /answered at read [2-9]/.test(l)).length >= 5, 'reads after writes were answered late and repeated');
   assert.ok(lag.chain.reads > clean.chain.reads);

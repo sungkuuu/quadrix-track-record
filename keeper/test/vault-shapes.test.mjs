@@ -23,7 +23,7 @@ import {
   committedBandNote, savePlan, loadPlan, toRefPrice, decimalsByPrice, buildPlan,
 } from '../basket-plan.mjs';
 import { READ_TIMING } from '../readback.mjs';
-import { stageAnnounce, stageExecute, stageFirstPrices, stageAuctions, requireSizingBeforeExecute, pricedTupleProblems, committedPostRefusal, vaultShape } from '../basket-recon.mjs';
+import { stageAnnounce, stageExecute, stageFirstPrices, stageAuctions, requireSizingBeforeExecute, pricedTupleProblems, committedPostRefusal, vaultShape, GAS } from '../basket-recon.mjs';
 import { FakeChain } from './fake-chain.mjs';
 
 READ_TIMING.stepMs = 2;
@@ -166,6 +166,8 @@ test('the event decodes on both shapes with the same tuple hash; the priced one 
     if (shape === 'priced-adds') assert.deepEqual(ev.args.addRefPrices, [REF_NEWT, REF_ASTER]);
     else assert.equal(ev.args.addRefPrices, undefined);
     assert.equal(chain.sent[0].args.length, shape === 'priced-adds' ? 4 : 3);
+    // Two adds and one remove.
+    assert.equal(chain.sent[0].gas, shape === 'priced-adds' ? GAS.announcePriced(2, 1) : GAS.announce(3), `${shape}: the gas limit`);
   }
 });
 
@@ -183,6 +185,21 @@ test('priced-adds announce: sorted tuple with the committed prices sent, recorde
   assert.equal(p.announce.pendingHash, chain.head.state.pending);
   assert.equal(chain.head.state.refPrice[ASTER.toLowerCase()], REF_ASTER);
   assert.ok(ctx.lines.some((l) => /priced-adds: committing first references NEWT \d+, ASTER \d+/.test(l)));
+});
+
+test('--timelock-out: the call written for the owner contract carries the announce\'s line of the GAS table; nothing is sent', async () => {
+  for (const shape of ['unpriced-adds', 'priced-adds']) {
+    const chain = newChain(shape);
+    const file = path.join(dir, `owner-call-${shape}.json`);
+    const ctx = ctxFor(chain, planOn(chain, shape), { timelockOut: file });
+    ctx.live = false;
+    const code = ctx.pc.getCode;
+    ctx.pc.getCode = async (p) => (p.address === OWNER ? '0x6080' : code(p)); // the owner is a contract
+    await stageAnnounce(ctx);
+    const out = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.equal(out.call.gas, String(shape === 'priced-adds' ? GAS.announcePriced(2, 1) : GAS.announce(3)), shape);
+    assert.equal(chain.sent.length, 0);
+  }
 });
 
 test('priced-adds announce refuses before sending: order, missing prices, a price that is not the plan\'s, the two-source gate, a plan not made today', async () => {

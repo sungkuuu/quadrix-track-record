@@ -105,11 +105,13 @@
  * binds our own bidder only; a fill the contract could not have taken (a
  * factor off that curve, a time after the auction's end, a loss booked at or
  * above fair) HALTs as before, after it is recorded.
- * Every transaction is simulated first, sent with fixed gas, retried on a
- * nonce error (the keeper key is shared by the crons and the desk) and
- * required to be mined WITHOUT revert before the next one (a reverted
- * receipt does not throw in viem — basket-mark.mjs, 2026-09-21). Reads go
- * through Multicall3 in paced batches. Secrets are never printed.
+ * Every transaction is simulated first with the fixed gas limit it is then
+ * sent with (a limit that is too low refuses before that call is sent; the
+ * two exceptions are at GAS), retried on a nonce error (the keeper key is
+ * shared by the crons and the desk) and required to be mined WITHOUT revert
+ * before the next one (a reverted receipt does not throw in viem —
+ * basket-mark.mjs, 2026-09-21).
+ * Reads go through Multicall3 in paced batches. Secrets are never printed.
  *
  * Usage:
  *   node keeper/basket-recon.mjs --index qrev --stage announce                 # dry run against GIWA
@@ -171,17 +173,53 @@ export const MAX_DRAIN_ATTEMPTS = 5;
 /** Fixed gas per call, scaled by the registry size where the contract loops
  *  over it. Same reason as basket-mark.mjs POST_GAS: a node estimate that is
  *  exactly right for the previous state ran a band step out of gas on
- *  2026-09-21 and the reverted receipt was logged as posted. Measured on the
- *  fork: announce 72,748 (one add), execute 52,823 (one add), fill 117,557
- *  (11 assets). */
-const GAS = {
-  post: 120_000n,
+ *  2026-09-21 and the reverted receipt was logged as posted.
+ *  Measured again on a fork of GIWA Sepolia on 2026-12-22 for a day-band
+ *  vault with 20 and 21 assets. Each number is the lowest gas limit the
+ *  call passes with: the gas it uses, plus the refund where the call earns
+ *  one (a full fill, an execute, a finalize) — a refund is given after the
+ *  limit is checked.
+ *    fill, the first of a UTC day   555,214 (20 assets), 591,693 (21 assets)
+ *    fill, later the same day       144,010
+ *    setRefPrice                    106,557 (an asset's first reference, 1% away from its committed price),
+ *                                   89,457 (the first post of an asset's second day, the price unchanged on both days),
+ *                                   60,869 (the first post of a later day, the price changed); a post that
+ *                                   changes the price needs 2,800 more than one that keeps it
+ *    openAuction                    150,235 (the vault's first auction)
+ *    cancelAuction                  32,605
+ *    executeRegistryChange          122,493 (one add, one remove)
+ *    announceRegistryChange         112,411 (one priced add, one remove)
+ *    finalizeRemoval                105,025 (21 assets, the asset at index 8)
+ *    faucet, approve (mock token)   50,675, 46,679
+ *  Not measured again: an announce on a vault without priced adds (one add
+ *  used 76,214 on chain on 2026-10-02), an execute or an announce with more
+ *  than one add or one remove, and a finalizeRemoval at another place in
+ *  the registry.
+ *  The first fill of a UTC day on a day-band vault fixes the day's loss
+ *  budget: it reads every registry asset and prices every holding whose
+ *  reference is no older than maxRefAge at its loss anchor. One more asset
+ *  costs 17,738 gas when it is held, its reference is no older than
+ *  maxRefAge and it was posted that day, about 10,500 when it is held and
+ *  its reference is older than maxRefAge, about 8,200 when it is not held.
+ *  Every line that was measured is at least 1.4 times the largest
+ *  number measured for it. The fill line is about 1.5 times its need at 20
+ *  and 21 assets, and about 1.5 times the need projected with 17,738 per
+ *  asset up to the vault's maximum of 32
+ *  (keeper/test/recon-gas-limit.test.mjs holds the numbers). call()
+ *  simulates with the limit before it sends, so a limit that a new state
+ *  outgrows refuses before that call is sent. Two exceptions: a function
+ *  without a return value whose simulation a late node answered (see
+ *  simulate()), and a call whose need grows between its simulation and the
+ *  block it is mined in (a fill simulated before 00:00 UTC and mined after
+ *  it can be the new day's first). */
+export const GAS = {
+  post: 160_000n,
   announce: (k) => 150_000n + 45_000n * BigInt(k),
   // priced-adds: each add also costs a balanceOf call and a refPrice write.
   announcePriced: (adds, removes) => 150_000n + 80_000n * BigInt(adds) + 45_000n * BigInt(removes),
   execute: (k) => 120_000n + 60_000n * BigInt(k),
   openAuction: 220_000n,
-  fill: (n) => 260_000n + 12_000n * BigInt(n),
+  fill: (n) => 330_000n + 27_000n * BigInt(n),
   finalize: (n) => 120_000n + 8_000n * BigInt(n),
   approve: 80_000n,
   faucet: 100_000n,
@@ -194,6 +232,16 @@ const todayUTC = () => new Date().toISOString().slice(0, 10);
 const iso = (ts) => new Date(Number(ts) * 1000).toISOString();
 const big = (x) => (typeof x === 'bigint' ? x : BigInt(x));
 const pct = (x) => `${(x * 100).toFixed(2)}%`;
+
+/** A reverted transaction whose gasUsed is its whole limit ran out of gas
+ *  (an exceptional halt uses everything; a revert by the contract hands the
+ *  rest back). One that ran out inside a call the vault made can read up to
+ *  1/64 lower: the caller keeps 1/64 of its gas (EIP-150) and returns what
+ *  is left of it. */
+export function ranOutOfGas(gasUsed, gasLimit) {
+  if (gasUsed == null || gasLimit == null) return false;
+  return big(gasUsed) * 64n >= big(gasLimit) * 63n;
+}
 
 // ------------------------------------------------------------- CLI parsing
 function parseArgs(argv) {
@@ -243,6 +291,21 @@ function revertName(e) {
     cur = cur.cause;
   }
   return null;
+}
+
+/** Whether a simulation's error is the EVM's answer — the call ran and
+ *  reverted — and not the node's or the transport's (a rate limit, a refused
+ *  request). viem names a node's internal error (code -32603) a revert too:
+ *  when it carries no data it is not taken for one. */
+function isRevert(e) {
+  let reverted = false;
+  let cur = e;
+  for (let i = 0; cur && i < 8; i++) {
+    if (cur.name === 'RpcRequestError' && cur.code === -32603 && cur.data == null) return false;
+    if (cur.name === 'ContractFunctionRevertedError') reverted = true;
+    cur = cur.cause;
+  }
+  return reverted;
 }
 
 function fmtErr(e) {
@@ -374,8 +437,18 @@ const readNow = (ctx, what, contract, at = null) => readAt(ctx, what, (r) => r.r
 
 /** A simulation after a write runs at a block ≥ ctx.floor, so a node that
  *  has not seen our last transaction cannot fake a revert; it is repeated
- *  only while the node lacks that block — a revert is final, as before. */
+ *  only while the node lacks that block — a revert is final, as before. A
+ *  `gas` in `params` caps the simulation. The estimate below never carries
+ *  it (viem leaves `gas` out of an eth_estimateGas request), and the code
+ *  reads from it only that the node ran the call at that block, not the
+ *  number. So for a function without a return value the limit is proven only
+ *  by the capped eth_call: when a node that has not got the block answers
+ *  that with nothing and another node answers the estimate, no node has run
+ *  the call with the limit, and a limit that is too low is found only when
+ *  the transaction is mined (waitMined names it). What a failure under a
+ *  limit means is for call() to find out. */
 async function simulate(ctx, params) {
+  const { gas: _cap, ...uncapped } = params;
   if (ctx.floor === 0n) return ctx.pc.simulateContract(params);
   const { value } = await retryRead(async () => {
     const blockNumber = await blockAtLeast(ctx.pc, ctx.floor);
@@ -387,7 +460,7 @@ async function simulate(ctx, params) {
       // without having run (measured 2026-10-02 and 2026-10-05). At the same
       // block eth_estimateGas errors "block not found" on such a node, reverts
       // when the call reverts, and answers a number only when the call ran.
-      if (out.result === undefined) await ctx.pc.estimateContractGas({ ...params, blockNumber });
+      if (out.result === undefined) await ctx.pc.estimateContractGas({ ...uncapped, blockNumber });
       return out;
     } catch (e) {
       // The block a revert was seen at: runTrade reads the auction there
@@ -425,8 +498,10 @@ async function waitMined(ctx, entry, label) {
   entry.gasUsed = receipt.gasUsed;
   savePlan(ctx.planFile, ctx.plan);
   if (receipt.status !== 'success') {
-    const err = new Error(`${label} reverted on chain (tx ${entry.hash}, block ${receipt.blockNumber}, gasUsed ${receipt.gasUsed})`);
+    const outOfGas = ranOutOfGas(receipt.gasUsed, entry.gasLimit);
+    const err = new Error(`${label} reverted on chain (tx ${entry.hash}, block ${receipt.blockNumber}, gasUsed ${receipt.gasUsed})${outOfGas ? ` — out of gas: the transaction used its gas limit of ${entry.gasLimit} (all of it, or all but the 1/64 a failed inner call returns), so the vault's rules did not refuse it; raise this call's line in GAS (keeper/basket-recon.mjs), then run again` : ''}`);
     err.reverted = true; // a fill that lost the race to another bidder is told apart by runTrade
+    if (outOfGas) err.outOfGas = true;
     throw err;
   }
   return receipt;
@@ -448,13 +523,20 @@ const isoOrNull = (ts) => (ts == null ? null : iso(ts));
 
 /**
  * Simulate, print, and (live) send one call as `who` ('keeper' | 'bidder').
+ * The simulation carries the gas limit the transaction is sent with. When it
+ * fails, the call is simulated once more without the limit: if the contract
+ * refuses that too, the refusal names that second error (a revert the limit
+ * did not cut short); if it passes, the refusal names the gas limit; if no
+ * node answers it, or the node answers with an error that is not a revert,
+ * the first error stands.
  * `dependsOnUnsent` marks a dry-run step whose simulation cannot succeed
  * because an earlier step was not sent; it is printed, not simulated.
  *
  * THE RECORD CONTRACT (live; RUNBOOK "Reads after a write"):
  *   1. The moment the RPC returns the hash, it is printed and appended to
- *      the plan's `sent` list ({what, call, to, from, hash, sentAt}) and the
- *      plan is saved — before the receipt is awaited, before any read.
+ *      the plan's `sent` list ({what, call, to, from, hash, sentAt,
+ *      gasLimit}) and the plan is saved — before the receipt is awaited,
+ *      before any read.
  *   2. call() then waits for the receipt and writes block/status/gasUsed
  *      into that entry and saves again. A reverted receipt throws (nothing
  *      changed on chain); a receipt that never comes throws with the hash
@@ -479,13 +561,69 @@ export async function call(ctx, { who, to, abi = VAULT_ABI, functionName, args =
   let request = null;
   let result;
   if (!(dependsOnUnsent && !ctx.live)) {
-    try {
-      ({ request, result } = await simulate(ctx, { address: to, abi, functionName, args, account: from }));
-    } catch (e) {
-      if (e instanceof ReadTimeout) throw new Error(`${what}: ${shown} could not be simulated — ${e.message}`);
+    const sim = { address: to, abi, functionName, args, account: from };
+    const failed = (e) => {
+      if (e instanceof ReadTimeout) return new Error(`${what}: ${shown} could not be simulated — ${e.message}`);
       const refused = new Refused(`${what}: ${shown} would revert as ${from} — ${fmtErr(e)}`);
       refused.revert = revertName(e); // runTrade tells a fill that lost the race (CapExceeded, AuctionClosed) apart
       refused.atBlock = e?.atBlock ?? null; // and reads the auction at the block the simulation ran at
+      return refused;
+    };
+    try {
+      ({ request, result } = await simulate(ctx, gas == null ? sim : { ...sim, gas }));
+    } catch (e1) {
+      if (gas == null || e1 instanceof ReadTimeout) throw failed(e1);
+      // The node's own words, when viem's short message leaves them out: the
+      // public node's out of gas reads "Transaction creation failed." there.
+      // And only those words for an error viem names a revert and that is none
+      // (isRevert): "the contract function reverted" would not be true of it.
+      const why1 = (e) => {
+        const s = fmtErr(e);
+        const d = typeof e?.details === 'string' ? e.details.split('\n')[0] : '';
+        if (d && revertName(e) != null && !isRevert(e)) return d;
+        return d && !s.includes(d) ? `${s}: ${d}` : s;
+      };
+      // Once more without the limit: a refusal by the contract fails again,
+      // and its error is the one reported; a limit that is too low does not.
+      // At a block ≥ the first one's: a node behind it could pass a fill that
+      // another bidder's fill has just refused, and a lost race would read as
+      // a gas problem. While ctx.floor is 0 (no receipt yet in this run, and
+      // none in the plan's "sent" list) no block is pinned and both
+      // simulations run at the node's latest block; a fill always follows its
+      // openAuction's receipt.
+      const floor = e1?.atBlock != null && e1.atBlock > ctx.floor ? e1.atBlock : ctx.floor;
+      let uncapped;
+      try {
+        uncapped = await simulate({ ...ctx, floor }, sim);
+      } catch (e2) {
+        if (!(e2 instanceof ReadTimeout) && isRevert(e2)) throw failed(e2);
+        // No node ran the call without the limit within the read bound, or the
+        // node answered with an error that is not a revert: neither settles
+        // what the first failure was. The first answer stands — the simulation
+        // with the limit failed: the call failed, or the node refused that
+        // request too. It is refused under the first error's name, so that a
+        // caller acts as on any refusal (runTrade reads the auction again
+        // after a lost race, and otherwise cancels it).
+        const refused = new Refused(`${what}: ${shown} would fail as ${from} with its gas limit ${gas} — ${why1(e1)}; whether the contract refuses it or the limit is too low could not be read (${e2 instanceof ReadTimeout ? e2.message : why1(e2)})`);
+        refused.revert = revertName(e1);
+        refused.atBlock = e1?.atBlock ?? null;
+        refused.gasLimit = gas;
+        throw refused;
+      }
+      const blockNumber = uncapped.request?.blockNumber;
+      let est = null;
+      try { est = await ctx.pc.estimateContractGas({ ...sim, ...(blockNumber != null ? { blockNumber } : {}) }); } catch { est = null; }
+      const again = "run again. If it stops here again and the failure reads as out of gas or as a revert without a name, raise this call's line in GAS (keeper/basket-recon.mjs)";
+      const next = est == null
+        ? `The node gave no estimate: ${again}`
+        : est > gas
+          ? "The limit is too low for the vault's state now: raise this call's line in GAS (keeper/basket-recon.mjs) above the estimate with room to spare, then run again"
+          : `The estimate is not above the limit, so the limit is not shown to be too low: ${again}`;
+      const refused = new Refused(`${what}: ${shown} is not sent — simulated as ${from} with its gas limit ${gas} it fails (${why1(e1)}), and without a limit it passes${est != null ? `; the node estimates ${est} gas for it` : ''}. ${next}`);
+      refused.gasLimit = gas;
+      refused.gasEstimate = est;
+      refused.revert = null;
+      refused.atBlock = e1?.atBlock ?? null;
       throw refused;
     }
   }
@@ -504,7 +642,7 @@ export async function call(ctx, { who, to, abi = VAULT_ABI, functionName, args =
   // (keeper/test/live-signing.test.mjs).
   const { blockNumber: _simulatedAt, account: _simulatedAs, ...req } = request;
   const hash = await sendNonceSafe(() => wallet.writeContract({ ...req, account: wallet.account, gas }));
-  const entry = { what, call: shown, to, from, hash, sentAt: new Date().toISOString() };
+  const entry = { what, call: shown, to, from, hash, sentAt: new Date().toISOString(), ...(gas != null ? { gasLimit: gas } : {}) };
   (ctx.plan.sent ??= []).push(entry);
   savePlan(ctx.planFile, ctx.plan);
   ctx.log(`  ${what}: sent tx=${hash}`);
@@ -542,7 +680,7 @@ export async function settleSent(ctx, { waitMs } = {}) {
       e.gasUsed = rc.gasUsed;
       e.settledLater = true;
       changed = true;
-      ctx.log(`  earlier tx ${e.hash} (${e.what}) was mined in block ${rc.blockNumber}, ${rc.status} — recorded in "sent"`);
+      ctx.log(`  earlier tx ${e.hash} (${e.what}) was mined in block ${rc.blockNumber}, ${rc.status}${rc.status !== 'success' && ranOutOfGas(rc.gasUsed, e.gasLimit) ? ` (out of gas: it used its gas limit of ${e.gasLimit})` : ''} — recorded in "sent"`);
     }
     const b = BigInt(e.block);
     if (b > ctx.floor) ctx.floor = b;
@@ -1735,8 +1873,11 @@ export async function runTrade(ctx, v, t, round, attemptNo = 1) {
         // node's error: either way the fill was not sent) or the fill was mined
         // as a revert: ours did not fill, and the auction is cancelled before
         // the stop. A send that fails or brings no receipt may still be mined,
-        // and a simulation no node ran within the read bound (not a Refused)
-        // says nothing about the chain: both are thrown as they are.
+        // and a simulation that no node ran at all within the read bound (not
+        // a Refused) says nothing about the chain: both are thrown as they
+        // are. A fill that failed with its gas limit and that no node then ran
+        // without it is a Refused (call()), and is cancelled like any refused
+        // fill.
         if (e instanceof Refused || e?.reverted === true) e.message += `; ${await closeBeforeStop(`cancel auction ${id} (our fill was refused)`)}`;
         throw e;
       }

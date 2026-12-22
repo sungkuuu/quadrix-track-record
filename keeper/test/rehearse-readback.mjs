@@ -26,9 +26,12 @@
  * evm_increaseTime — the proxy translates the tool's --warp), so
  * the two runs must leave the SAME plan-file records and the SAME chain:
  * the transactions mined (from, to, input, gas), the vault's registry,
- * balances and references. --main-recon adds the tool as on main through the
- * same lagging node (it is expected to lose the announcement) and through
- * the clean node (it must send exactly what the new tool sends).
+ * balances and references. --main-recon adds an earlier version of the tool
+ * through the same lagging node (one from before the read-back of 2026-10-01
+ * lost the announcement there; next to today's basket-plan.mjs it cannot
+ * announce) and through the clean node (the one from before the GAS table of
+ * 2026-12-22 sends what this tool sends, but for the gas limits of
+ * setRefPrice and fill).
  *
  * Only the anvil this script starts on 127.0.0.1 and the proxy in front of
  * it are written to. No key is read; KEEPER_PK and BIDDER_PK are blanked for
@@ -47,7 +50,7 @@
  * for this fork only and handed to that one child; nothing is read from the
  * environment, and every other child still gets KEEPER_PK blanked. On the
  * fork the vault's ownership is first moved to the key's address (announce
- * is onlyOwner). With --main-recon the tool as on main runs the same way.
+ * is onlyOwner). With --main-recon the earlier tool runs the same way.
  *
  * Options: --date (today, UTC) --index (qdefi) --stages announce|day7 (day7)
  *          --lag n (4) --port n (8571) --proxy-port n (8581) --work DIR
@@ -448,9 +451,11 @@ async function main() {
     if (O.mainRecon) {
       const ml = out.mainLag;
       const mc = out.mainClean;
-      check('the tool on main, lagging node: the announcement is mined but NOT recorded (the failure being fixed)', ml.afterAnnounce.chain.pending !== ZERO32 && !ml.afterAnnounce.plan.announce && ml.announceExit !== 0, (ml.announceOut.split('\n').filter(Boolean).at(-1) ?? '').slice(0, 200));
-      const strip = (m) => m.map(({ from, to, input, gas }) => ({ from, to, input, gas }));
-      check('what is sent: the tool on main and this tool send the same transactions (from, to, input, gas; block and time too) on a clean node', same(strip(mc.mined), strip(c.mined)) && same(mc.mined, c.mined), firstDiff(mc.mined, c.mined) ?? `${c.mined.length} transaction(s)`);
+      check('the earlier tool, lagging node: the announcement is mined but NOT recorded (the failure being fixed)', ml.afterAnnounce.chain.pending !== ZERO32 && !ml.afterAnnounce.plan.announce && ml.announceExit !== 0, (ml.announceOut.split('\n').filter(Boolean).at(-1) ?? '').slice(0, 200));
+      // The GAS table of 2026-12-22 raised the limits of these two calls and of no other.
+      const raised = ['setRefPrice(address,uint256)', 'fill(uint256,uint256)'].map((f) => toFunctionSelector(f));
+      const sent = (m) => m.map(({ gas, ...x }) => (raised.some((sel) => x.input.startsWith(sel)) ? x : { ...x, gas }));
+      check('what is sent: the earlier tool and this tool send the same transactions on a clean node (every field; for setRefPrice and fill not the gas limit, which the GAS table of 2026-12-22 raised)', same(sent(mc.mined), sent(c.mined)), firstDiff(sent(mc.mined), sent(c.mined)) ?? `${c.mined.length} transaction(s)`);
     }
     if (out.pk) {
       const p = out.pk;
@@ -460,7 +465,7 @@ async function main() {
       if (out.mainPk) {
         const m = out.mainPk;
         // viem prints the node's refusal (code -32000) as "Missing or invalid parameters."
-        check('the tool on main, KEEPER_PK path: it asks the node to sign (eth_sendTransaction), the node refuses — nothing sent, nothing announced (the defect fixed in 8812757)', m.announceExit !== 0 && m.mined.length === 0 && m.chain.pending === ZERO32 && (m.lagStats?.refusedNodeSigning ?? 0) >= 1 && m.sends.length >= 1 && m.sends.every((x) => x.method === 'eth_sendTransaction'), `exit ${m.announceExit}; asked the node to sign ${m.lagStats?.refusedNodeSigning ?? 0}×; mined ${m.mined.length}; last line: ${(m.announceOut.split('\n').filter(Boolean).at(-2) ?? '').slice(0, 120)}`);
+        check('the earlier tool, KEEPER_PK path: it asks the node to sign (eth_sendTransaction), the node refuses — nothing sent, nothing announced (the defect fixed in 8812757)', m.announceExit !== 0 && m.mined.length === 0 && m.chain.pending === ZERO32 && (m.lagStats?.refusedNodeSigning ?? 0) >= 1 && m.sends.length >= 1 && m.sends.every((x) => x.method === 'eth_sendTransaction'), `exit ${m.announceExit}; asked the node to sign ${m.lagStats?.refusedNodeSigning ?? 0}×; mined ${m.mined.length}; last line: ${(m.announceOut.split('\n').filter(Boolean).at(-2) ?? '').slice(0, 120)}`);
       }
     }
     if (out.stop) {
