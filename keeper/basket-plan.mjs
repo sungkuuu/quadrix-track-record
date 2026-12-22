@@ -157,6 +157,10 @@ export const VAULT_ABI = parseAbi([
   'error RemovalNotDrained()', 'error NotInRemoval()', 'error AuctionClosed()', 'error AuctionExpired()',
   'error RefPriceStale()', 'error OwnableUnauthorizedAccount(address account)',
   'error NotAscending()', 'error PriceOutOfRange()',
+  // A day-band vault's own errors, the registry's size limit, the reentrancy
+  // lock and the token transfer wrapper.
+  'error StaleAnchor(address asset)', 'error RefDriftTooLarge()', 'error DuplicateAsset(address asset)',
+  'error RegistryTooLarge()', 'error ReentrancyGuardReentrantCall()', 'error SafeERC20FailedOperation(address token)',
 ]);
 
 /**

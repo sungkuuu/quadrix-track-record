@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getAddress, decodeFunctionData, encodeFunctionData, parseEventLogs, keccak256, encodeAbiParameters } from 'viem';
+import { getAddress, decodeFunctionData, encodeFunctionData, parseEventLogs, keccak256, encodeAbiParameters, decodeErrorResult, toFunctionSelector } from 'viem';
 import {
   VAULT_ABI, ANNOUNCE_ABI, SHAPE_MARKERS, vaultAbiFor, vaultAbiFromCode, detectVaultAbi, announceTupleFor,
   committedBandNote, savePlan, loadPlan, toRefPrice, decimalsByPrice, buildPlan,
@@ -370,5 +370,15 @@ test('buildPlan writes vaultAbi and the tuple for the vault\'s shape (adds with 
     assert.ok(!u.notes.some((n) => /priced-adds/.test(n)));
   } finally {
     fs.rmSync(cacheFile, { force: true });
+  }
+});
+
+test('VAULT_ABI decodes by name the errors of a day-band vault and of the lock, the registry size and the token wrapper', () => {
+  const a = getAddress('0x1111111111111111111111111111111111111111');
+  // Selectors: the first four bytes of keccak256 of the signature.
+  for (const [sig, args] of [['StaleAnchor(address)', [a]], ['RefDriftTooLarge()', []], ['DuplicateAsset(address)', [a]], ['RegistryTooLarge()', []], ['ReentrancyGuardReentrantCall()', []], ['SafeERC20FailedOperation(address)', [a]]]) {
+    const data = toFunctionSelector(sig) + args.map((x) => x.slice(2).toLowerCase().padStart(64, '0')).join('');
+    const d = decodeErrorResult({ abi: VAULT_ABI, data });
+    assert.deepEqual([d.errorName, d.args ?? []], [sig.split('(')[0], args]);
   }
 });
