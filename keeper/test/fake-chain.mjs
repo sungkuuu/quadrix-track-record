@@ -326,9 +326,9 @@ export class FakeChain {
     }
   }
 
-  /** Send as `from` without the client (an "earlier run" or a third party). */
-  send(from, call) {
-    const hash = keccak256(toHex(`tx-${this.sent.length}-${call.functionName}-${Math.random()}`));
+  /** Send as `from` without the client (an "earlier run" or a third party).
+   *  `hash`: the hash of a signed transaction (fake-rpc.mjs). */
+  send(from, call, { hash = keccak256(toHex(`tx-${this.sent.length}-${call.functionName}-${Math.random()}`)) } = {}) {
     let logs; let status = 'success';
     const need = this.gasNeed?.(call, 'send') ?? null;
     const oog = need != null && call.gas != null && call.gas < need;

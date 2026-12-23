@@ -199,6 +199,11 @@ test('--timelock-out: the call written for the owner contract carries the announ
     const out = JSON.parse(fs.readFileSync(file, 'utf8'));
     assert.equal(out.call.gas, String(shape === 'priced-adds' ? GAS.announcePriced(2, 1) : GAS.announce(3)), shape);
     assert.equal(chain.sent.length, 0);
+    // The node turned the simulation away until the tool gave up: that is not a revert.
+    fs.rmSync(file);
+    ctx.pc.simulateContract = async () => { throw Object.assign(new Error('over rate limit'), { turnedAway: { method: 'eth_call', times: 31, ms: 30_000, why: 'over rate limit' } }); };
+    await assert.rejects(stageAnnounce(ctx), (e) => !isRefused(e) && e.message === 'announce could not be simulated from the owner — the node turned eth_call away 31 time(s) over 30 s (over rate limit)');
+    assert.equal(fs.existsSync(file), false);
   }
 });
 

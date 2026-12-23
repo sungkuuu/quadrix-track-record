@@ -300,9 +300,10 @@ export function sleep(ms) {
 }
 
 /** A paced, Multicall3-batched reader. `paceMs` is the gap between batches —
- *  1 s on the public endpoint (measured clean across six vaults), 0 locally. */
-export async function makeReader(rpc, { chainId = GIWA_CHAIN_ID, paceMs } = {}) {
-  const publicClient = createPublicClient({ chain: chainFor(rpc, chainId), transport: http(rpc) });
+ *  1 s on the public endpoint (measured clean across six vaults), 0 locally.
+ *  `transport` replaces the plain HTTP one (keeper/patient-http.mjs). */
+export async function makeReader(rpc, { chainId = GIWA_CHAIN_ID, paceMs, transport = http(rpc) } = {}) {
+  const publicClient = createPublicClient({ chain: chainFor(rpc, chainId), transport });
   const onchainId = await publicClient.getChainId();
   if (onchainId !== chainId) throw new Error(`RPC ${rpc} is chain ${onchainId}, expected ${chainId} (pass --chain-id for a fresh anvil)`);
   const code = await publicClient.getCode({ address: MULTICALL3 }).catch(() => undefined);

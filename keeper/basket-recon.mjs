@@ -111,7 +111,10 @@
  * shared by the crons and the desk) and required to be mined WITHOUT revert
  * before the next one (a reverted receipt does not throw in viem —
  * basket-mark.mjs, 2026-09-21).
- * Reads go through Multicall3 in paced batches. Secrets are never printed.
+ * Reads go through Multicall3 in paced batches. A request the node turns
+ * away for a reason of its own (the public endpoint's "over rate limit") is
+ * asked again within a bound, reads and sends alike, and never a revert
+ * (keeper/patient-http.mjs). Secrets are never printed.
  *
  * Usage:
  *   node keeper/basket-recon.mjs --index qrev --stage announce                 # dry run against GIWA
@@ -152,7 +155,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createWalletClient, http, getAddress, isAddress, keccak256, encodeAbiParameters, encodeFunctionData, parseEventLogs, parseAbi, maxUint256 } from 'viem';
+import { createWalletClient, getAddress, isAddress, keccak256, encodeAbiParameters, encodeFunctionData, parseEventLogs, parseAbi, maxUint256 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { isNonceRace } from './nonce-race.mjs';
 import { dayBandShape } from './basket-mark.mjs';
@@ -163,6 +166,7 @@ import {
   detectVaultAbi, vaultAbiFor, byAddress, REF_BAND_BPS, MAX_REF_PRICE,
 } from './basket-plan.mjs';
 import { retryRead, latestReader, pinnedReader, blockAtLeast, notYetReason, eventsIn, ReadTimeout } from './readback.mjs';
+import { patientHttp, newPatience, turnedAway, awayText, tooLate } from './patient-http.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ZERO32 = `0x${'0'.repeat(64)}`;
@@ -322,7 +326,11 @@ async function makeCtx(o) {
   const plan = loadPlan(planFile);
   if (plan.index !== o.index) throw new Refused(`${planFile} is a plan for ${plan.index}, not ${o.index}`);
 
-  const reader = await makeReader(o.rpc, { chainId: o.chainId, paceMs: o.paceMs });
+  // One transport for every request of the run, reads and sends: a request the
+  // node turns away for a reason of its own (a rate limit) is asked again.
+  const patience = newPatience();
+  const transport = patientHttp(o.rpc, { state: patience, log });
+  const reader = await makeReader(o.rpc, { chainId: o.chainId, paceMs: o.paceMs, transport });
   if (plan.chainId !== reader.chainId) throw new Refused(`plan is for chain ${plan.chainId}, RPC is chain ${reader.chainId}`);
   const clientVersion = await reader.publicClient.request({ method: 'web3_clientVersion' }).catch(() => 'unknown');
   const devNode = /anvil|hardhat|ganache/i.test(String(clientVersion));
@@ -338,20 +346,20 @@ async function makeCtx(o) {
     if (!devNode || !isLocalRpc(o.rpc)) throw new Refused(`--from is for an unlocked account on a local anvil/hardhat node; ${o.rpc} reports "${clientVersion}"`);
     if (!isAddress(o.from)) throw new Refused(`--from ${o.from} is not an address`);
     keeperAddr = getAddress(o.from);
-    keeperWallet = createWalletClient({ account: keeperAddr, chain, transport: http(o.rpc) });
+    keeperWallet = createWalletClient({ account: keeperAddr, chain, transport });
     bidderAddr = o.bidder ? getAddress(o.bidder) : keeperAddr;
-    bidderWallet = bidderAddr === keeperAddr ? keeperWallet : createWalletClient({ account: bidderAddr, chain, transport: http(o.rpc) });
+    bidderWallet = bidderAddr === keeperAddr ? keeperWallet : createWalletClient({ account: bidderAddr, chain, transport });
     mode = `LIVE, unlocked --from (${clientVersion})`;
   } else if (o.live) {
     const pk = process.env.KEEPER_PK;
     if (!pk) throw new Refused('--live needs KEEPER_PK in the environment (or --from on a local anvil)');
     const acct = privateKeyToAccount(pk);
     keeperAddr = acct.address;
-    keeperWallet = createWalletClient({ account: acct, chain, transport: http(o.rpc) });
+    keeperWallet = createWalletClient({ account: acct, chain, transport });
     if (process.env.BIDDER_PK) {
       const b = privateKeyToAccount(process.env.BIDDER_PK);
       bidderAddr = b.address;
-      bidderWallet = createWalletClient({ account: b, chain, transport: http(o.rpc) });
+      bidderWallet = createWalletClient({ account: b, chain, transport });
     } else {
       bidderAddr = keeperAddr;
       bidderWallet = keeperWallet;
@@ -374,7 +382,7 @@ async function makeCtx(o) {
   log(`${mode}; rpc ${o.rpc}; plan ${path.relative(ROOT, planFile)} (${plan.date}, ${plan.adds.length} add, ${plan.removes.length} remove, ${plan.trades.length} auction); keeper/owner signer ${keeperAddr}; bidder ${bidderAddr}; fill ${o.fill}`);
   // floor: the highest receipt block this run has seen (or this plan's
   // "sent" list records); every read after it is made at a block ≥ floor.
-  const ctx = { o, log, plan, planFile, reader, pc: reader.publicClient, devNode, keeperAddr, keeperWallet, bidderAddr, bidderWallet, live: o.live, hook, pendingThisRun: new Set(), floor: 0n, receipts: new Map(), events: null };
+  const ctx = { o, log, plan, planFile, reader, pc: reader.publicClient, devNode, keeperAddr, keeperWallet, bidderAddr, bidderWallet, live: o.live, hook, pendingThisRun: new Set(), floor: 0n, receipts: new Map(), events: null, patience };
   log(`vault shape ${await vaultShape(ctx)} (read from the vault's code; the plan says ${plan.vaultAbi ?? 'nothing — made before the shape was recorded: unpriced-adds'})`);
   return ctx;
 }
@@ -531,6 +539,14 @@ const isoOrNull = (ts) => (ts == null ? null : iso(ts));
  * the first error stands.
  * `dependsOnUnsent` marks a dry-run step whose simulation cannot succeed
  * because an earlier step was not sent; it is printed, not simulated.
+ * A request the node turns away for a reason of its own (a rate limit) is
+ * asked again by the transport (keeper/patient-http.mjs). When it is still
+ * turned away at the end of that time, in the simulation or in the send, and
+ * the node is not known to have the transaction, the call is refused as not
+ * sent.
+ * `sendBy` (a fill: { at, waits }) ends every such wait at the moment `at`,
+ * and after a wait since `waits` was read the transport does not pass the
+ * transaction on past it (tooLate).
  *
  * THE RECORD CONTRACT (live; RUNBOOK "Reads after a write"):
  *   1. The moment the RPC returns the hash, it is printed and appended to
@@ -554,10 +570,16 @@ const isoOrNull = (ts) => (ts == null ? null : iso(ts));
  * A re-run settles every `sent` entry without a receipt before it does
  * anything else (settleSent) and reconciles each stage from the chain.
  */
-export async function call(ctx, { who, to, abi = VAULT_ABI, functionName, args = [], gas, what, dependsOnUnsent = false }) {
+export async function call(ctx, { who, to, abi = VAULT_ABI, functionName, args = [], gas, what, dependsOnUnsent = false, sendBy = null }) {
   const from = who === 'bidder' ? ctx.bidderAddr : ctx.keeperAddr;
   const wallet = who === 'bidder' ? ctx.bidderWallet : ctx.keeperWallet;
   const shown = `${functionName}(${args.map((a) => (typeof a === 'bigint' ? a.toString() : Array.isArray(a) ? `[${a.join(', ')}]` : String(a))).join(', ')})`;
+  const patience = (ctx.patience ??= newPatience());
+  const inTime = async (step) => {
+    patience.sendBy = sendBy;
+    try { return await step(); } finally { patience.sendBy = null; }
+  };
+  const notSent = (away) => new Refused(`${what}: ${shown} is not sent — ${awayText(away)}${sendBy && Date.now() >= sendBy.at ? ', and no time is left in the auction\'s window' : ''}`);
   let request = null;
   let result;
   if (!(dependsOnUnsent && !ctx.live)) {
@@ -570,8 +592,12 @@ export async function call(ctx, { who, to, abi = VAULT_ABI, functionName, args =
       return refused;
     };
     try {
-      ({ request, result } = await simulate(ctx, gas == null ? sim : { ...sim, gas }));
+      ({ request, result } = await inTime(() => simulate(ctx, gas == null ? sim : { ...sim, gas })));
     } catch (e1) {
+      // Turned away until the time to ask again was over: the call was not
+      // judged, and a second simulation would be asked of the same node.
+      const away = turnedAway(e1);
+      if (away) throw notSent(away);
       if (gas == null || e1 instanceof ReadTimeout) throw failed(e1);
       // The node's own words, when viem's short message leaves them out: the
       // public node's out of gas reads "Transaction creation failed." there.
@@ -594,7 +620,7 @@ export async function call(ctx, { who, to, abi = VAULT_ABI, functionName, args =
       const floor = e1?.atBlock != null && e1.atBlock > ctx.floor ? e1.atBlock : ctx.floor;
       let uncapped;
       try {
-        uncapped = await simulate({ ...ctx, floor }, sim);
+        uncapped = await inTime(() => simulate({ ...ctx, floor }, sim));
       } catch (e2) {
         if (!(e2 instanceof ReadTimeout) && isRevert(e2)) throw failed(e2);
         // No node ran the call without the limit within the read bound, or the
@@ -612,7 +638,7 @@ export async function call(ctx, { who, to, abi = VAULT_ABI, functionName, args =
       }
       const blockNumber = uncapped.request?.blockNumber;
       let est = null;
-      try { est = await ctx.pc.estimateContractGas({ ...sim, ...(blockNumber != null ? { blockNumber } : {}) }); } catch { est = null; }
+      try { est = await inTime(() => ctx.pc.estimateContractGas({ ...sim, ...(blockNumber != null ? { blockNumber } : {}) })); } catch { est = null; }
       const again = "run again. If it stops here again and the failure reads as out of gas or as a revert without a name, raise this call's line in GAS (keeper/basket-recon.mjs)";
       const next = est == null
         ? `The node gave no estimate: ${again}`
@@ -641,7 +667,31 @@ export async function call(ctx, { who, to, abi = VAULT_ABI, functionName, args =
   // wallet's account is that same JSON-RPC account, as before
   // (keeper/test/live-signing.test.mjs).
   const { blockNumber: _simulatedAt, account: _simulatedAs, ...req } = request;
-  const hash = await sendNonceSafe(() => wallet.writeContract({ ...req, account: wallet.account, gas }));
+  const offered = patience.offered;
+  let hash;
+  try {
+    hash = await inTime(() => sendNonceSafe(async () => {
+      const h = await wallet.writeContract({ ...req, account: wallet.account, gas });
+      // Two equal calls in a row (faucet()) under one nonce are the same bytes.
+      // The hash of an earlier transaction means that the nonce was read from a
+      // node that is behind and that this call was not sent: it is signed again
+      // under the next nonce, as after an error for the nonce. A transaction
+      // marked "dropped" may be sent again as it was.
+      if ((ctx.plan.sent ?? []).some((x) => x.hash === h && x.status !== 'dropped')) {
+        patience.offered--;
+        throw new Error(`nonce too low: ${h} is an earlier transaction of this plan`);
+      }
+      return h;
+    }));
+  } catch (e) {
+    // The time to ask again was over, and the node is not known to have the
+    // transaction: this is a refusal and not a send whose outcome is unknown
+    // (runTrade then reads a fill's auction again, and cancels it if it is
+    // open).
+    const away = turnedAway(e);
+    if (away && patience.offered === offered) throw notSent(away);
+    throw e;
+  }
   const entry = { what, call: shown, to, from, hash, sentAt: new Date().toISOString(), ...(gas != null ? { gasLimit: gas } : {}) };
   (ctx.plan.sent ??= []).push(entry);
   savePlan(ctx.planFile, ctx.plan);
@@ -1090,7 +1140,8 @@ async function writeOwnerCall(ctx, { t, v, entry, shape, args, gas, expectedHash
   try {
     await simulate(ctx, { address: plan.vault, abi, functionName: 'announceRegistryChange', args, account: v.owner });
   } catch (e) {
-    if (e instanceof ReadTimeout) throw new Error(`announce could not be simulated from the owner — ${e.message}`);
+    const away = turnedAway(e);
+    if (e instanceof ReadTimeout || away) throw new Error(`announce could not be simulated from the owner — ${away ? awayText(away) : e.message}`);
     throw new Refused(`announceRegistryChange simulated from the owner ${v.owner} would revert — ${fmtErr(e)}; nothing written`);
   }
   const data = encodeFunctionData({ abi, functionName: 'announceRegistryChange', args });
@@ -1371,8 +1422,22 @@ function fairWindow(duration, premiumBps, maxFillLossBps, windowBps) {
 }
 
 async function chainTime(ctx) {
-  return readAt(ctx, 'chain time', async (r) => (await r.publicClient.getBlock()).timestamp);
+  const ts = await readAt(ctx, 'chain time', async (r) => (await r.publicClient.getBlock()).timestamp);
+  sawChainTime(ctx, ts);
+  return ts;
 }
+
+/** How far the chain's clock is ahead of this machine's (ctx.skewMs): the
+ *  largest difference seen, because a block that is read is always a little
+ *  older than the moment it is read at. */
+function sawChainTime(ctx, ts) {
+  ctx.skewMs = Math.max(ctx.skewMs ?? -Infinity, Number(ts) * 1000 - Date.now());
+}
+
+/** Seconds kept between the last moment our fill may be passed to the node
+ *  and the last second of its window: the way to the node, up to 1.3 s to the
+ *  block (measured in October 2026), the error of ctx.skewMs, and a margin. */
+const FILL_LEAD_S = 5;
 
 async function waitUntil(ctx, targetTs, why) {
   let now = await chainTime(ctx);
@@ -1380,6 +1445,7 @@ async function waitUntil(ctx, targetTs, why) {
   if (ctx.o.warp) {
     await ctx.pc.request({ method: 'evm_increaseTime', params: [Number(targetTs - now)] });
     await ctx.pc.request({ method: 'evm_mine', params: [] });
+    sawChainTime(ctx, targetTs);
     ctx.log(`  warped ${Number(targetTs - now)} s (${why})`);
     return;
   }
@@ -1814,6 +1880,13 @@ export async function runTrade(ctx, v, t, round, attemptNo = 1) {
   };
   let repostNow = repost;
   let races = 0;
+  // The moment our fill has to leave by, on this machine's clock: FILL_LEAD_S
+  // before the last second of the fair window (of the auction, under
+  // `natural`). Once the node has turned a request away since the open, the
+  // fill is not passed to it past that moment (call()).
+  const lastSecond = policy === 'natural' ? t.duration : win.eMax;
+  const waitsAtOpen = (ctx.patience ??= newPatience()).waits;
+  const fillBy = () => ({ at: (Number(startTime) + lastSecond - FILL_LEAD_S) * 1000 - ctx.skewMs, waits: waitsAtOpen });
   for (let attempt = 0; attempt < 2; attempt++) {
     await waitUntil(ctx, startTime + BigInt(aimElapsed), policy === 'fair' ? `to the fair point of auction ${id}` : `auction ${id} open`);
     // Same-value re-posts: refresh the staleness clock, move nothing — so the
@@ -1845,7 +1918,7 @@ export async function runTrade(ctx, v, t, round, attemptNo = 1) {
       return lastOther;
     }
     const factorNow = Number(await readNow(ctx, `curve factor of auction ${id}`, { address: plan.vault, abi: VAULT_ABI, functionName: 'curveFactorBps', args: [id] }));
-    const late = policy !== 'natural' && factorNow < 10_000;
+    const late = policy !== 'natural' && (factorNow < 10_000 || tooLate(ctx.patience, fillBy()));
     const early = policy === 'fair' && factorNow > 10_000 + o.fairWindowBps;
     if (early) {
       log(`  factor ${factorNow} still above the window — waiting`);
@@ -1854,7 +1927,7 @@ export async function runTrade(ctx, v, t, round, attemptNo = 1) {
       continue;
     }
     if (late) {
-      log(`  factor ${factorNow} is below fair — too late for a ${policy} fill; cancelling auction ${id}${attemptNo < MAX_WINDOW_ATTEMPTS ? ' and reopening' : ''}`);
+      log(`  factor ${factorNow}${factorNow < 10_000 ? ' is below fair' : ', but after a wait for the node its window ends before a fill can be mined'} — too late for a ${policy} fill; cancelling auction ${id}${attemptNo < MAX_WINDOW_ATTEMPTS ? ' and reopening' : ''}`);
       // Another bidder may fill between our read and the cancel: what is
       // reopened is what the auction had left when the cancel was mined.
       const after = await cancelAndAdopt(`cancel auction ${id}`);
@@ -1866,11 +1939,12 @@ export async function runTrade(ctx, v, t, round, attemptNo = 1) {
     if (take !== st.remaining) log(`  live balance ${st.liveBal} ${t.sell} is below the auction's ${st.remaining} left (a redemption in the window) — filling ${take}`);
     let filled;
     try {
-      filled = await call(ctx, { who: 'bidder', to: plan.vault, functionName: 'fill', args: [id, take], gas: GAS.fill(v.assetCount), what: `fill #${t.seq} (auction ${id})` });
+      filled = await call(ctx, { who: 'bidder', to: plan.vault, functionName: 'fill', args: [id, take], gas: GAS.fill(v.assetCount), what: `fill #${t.seq} (auction ${id})`, sendBy: fillBy() });
     } catch (e) {
       if (!(await lostRace(ctx, e, id, st.remaining))) {
         // The simulation failed (a revert such as DailyBudgetExceeded, or a
-        // node's error: either way the fill was not sent) or the fill was mined
+        // node's error: either way the fill was not sent), the fill was not
+        // sent because waiting for the node used up its time, or it was mined
         // as a revert: ours did not fill, and the auction is cancelled before
         // the stop. A send that fails or brings no receipt may still be mined,
         // and a simulation that no node ran at all within the read bound (not
@@ -2574,7 +2648,8 @@ export async function stageVerify(ctx) {
       const { result } = await simulate(ctx, { address: plan.vault, abi: VAULT_ABI, functionName: 'redeem', args: [10n ** 18n, v.owner], account: v.owner });
       check(result.length === v.assetCount, `redeem(1 share) simulated from ${v.owner}: ${result.length} amounts, ${result.filter((x) => x > 0n).length} nonzero`);
     } catch (e) {
-      check(false, `redeem simulation reverted: ${fmtErr(e)}`);
+      const away = turnedAway(e);
+      check(false, away ? `redeem simulation not answered: ${awayText(away)} — run verify again` : `redeem simulation reverted: ${fmtErr(e)}`);
     }
   } else log(`  (owner holds ${ownerShares} share-wei — redeem simulation skipped)`);
   plan.verify = { at: new Date().toISOString(), block: v.block.number.toString(), assetCount: v.assetCount, order: v.assets.map((x) => x.address), fails, pending: res.filter((r) => !r.ok && r.pending).map((r) => r.symbol), weights: res.map((r) => ({ symbol: r.symbol, weight: r.weight, targetWeight: r.targetWeight })) };

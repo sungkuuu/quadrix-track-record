@@ -440,7 +440,9 @@ Every tool is a dry run unless `live` is ticked and `confirm` is `EXECUTE`.
   message — and the simulation without the limit settled nothing (no node
   ran it, or the node's answer was an error of its own): run the stage
   again. If it stops there again and the reason reads as out of gas or as a
-  revert without a name, raise that call's line in `GAS`. When the refused
+  revert without a name, raise that call's line in `GAS`. "… is not sent —
+  the node turned … away …" says nothing about the call or its limit: see
+  **When the node turns requests away** below. When the refused
   call is a fill, the stage cancels its auction before it stops, as for any
   refused fill; the re-posts and the `openAuction` before it were sent. When
   the refused call is a re-post that follows the `openAuction`, the stage
@@ -582,10 +584,10 @@ Every tool is a dry run unless `live` is ticked and `confirm` is `EXECUTE`.
   time → PENDING), a third party executing first, and a run with no
   interference against the tool as it was before K (`--main-recon <file>`).
   Local only — it refuses to run under Actions. It needs the day's
-  `keeper/cache/` (run the planner once first). At present (2026-12-22) it
-  stops at an import: it copies `basket-recon.mjs` without two modules that
-  file has loaded since 2026-11-16 and 2026-12-07 (`nonce-race.mjs`,
-  `basket-mark.mjs`).
+  `keeper/cache/` (run the planner once first). At present (2026-12-23) it
+  stops at an import: it copies `basket-recon.mjs` without three modules
+  that file has loaded since 2026-11-16, 2026-12-07 and 2026-12-23
+  (`nonce-race.mjs`, `basket-mark.mjs`, `patient-http.mjs`).
 
 ### Two vault shapes — announce with or without first prices (2026-10-13)
 
@@ -682,9 +684,10 @@ rules (`keeper/readback.mjs`):
   simulation, so a lagging node cannot fake a revert). A node without that
   block errors or answers empty; it cannot answer stale. Such a read is
   repeated for up to 30 s, then the run stops with a message naming the
-  block. Until the run's first receipt — when the plan's `sent` list records
-  none either — reads are at `latest` as before (a dry run of a fresh plan
-  never leaves that path).
+  block (in `basket-recon`, a request inside it that the node turns away has
+  30 s of its own: next section). Until the run's first receipt — when the
+  plan's `sent` list records none either — reads are at `latest` as before (a
+  dry run of a fresh plan never leaves that path).
 - **What was sent is on disk before anything else is read.** `basket-recon`
   appends each transaction hash, with the gas limit it is sent with, to the
   plan's `sent` list and saves the plan the moment the RPC returns the hash
@@ -774,10 +777,82 @@ transactions as this tool but for the gas limits of `setRefPrice` and `fill`.
 `--stop-variant` adds a node that goes dark for 40 s right after the fill's
 receipt (the run stops, fill recorded) and a re-run on the clean node, which
 must finish with the same transactions and vault state as the clean run.
-At present (2026-12-22) this script stops at an import too: its copy of the
-tool lacks the same two modules as that of `keeper/rehearse-day7.mjs`.
+At present (2026-12-23) this script stops at an import too: its copy of the
+tool lacks the same three modules as that of `keeper/rehearse-day7.mjs`.
 Unit tests: `node --test keeper/test/*.test.mjs`
 (`readback-helpers`, `recon-readback`, `set-bidder-readback`; other bidders: `recon-external-fills`).
+
+### When the node turns requests away (2026-12-23)
+
+The public endpoint counts requests in windows of 10 seconds (measured on
+2026-11-18). Past the count it answers HTTP 429 with the JSON-RPC error -32016
+"over rate limit" until the next window opens; a refused request does not make
+that time longer. viem does not ask again after this code, so until this
+change one such answer to a fill's simulation cancelled a good auction and
+stopped the stage. Every request of `keeper/basket-recon.mjs` now goes through
+`keeper/patient-http.mjs`:
+
+- **A read, a simulation or an estimate** that the node turns away for a
+  reason of its own (a rate limit, a backend offline or over capacity, a
+  timeout, HTTP 408, 429 or 5xx, an internal error without data, no answer)
+  is asked again every second, each for up to 30 s (looked at between two
+  tries, so a request that hangs can make it longer). The log then has one
+  line: "(the node turned eth_call away 4 time(s) — over rate limit; answered
+  after 4.1 s)". An answer about the request itself — a revert, out of gas, a
+  method or a block the node does not have — is not asked again there: it is
+  handled as before.
+- **A signed transaction** is offered again only after a rate limit: -32016
+  or -32017, which the gateway in front of the node answers before it passes a
+  request on, or an HTTP 429 without a JSON-RPC error, which comes from in
+  front of the gateway. The transaction was not sent then. What is offered
+  again is the same signed transaction, with the same nonce and the same hash:
+  it can be mined only once. "Already known" means that the node has this very
+  transaction, and the run goes on with its hash. After an error for the nonce
+  ("nonce too low", "replacement transaction underpriced") the tool looks that
+  hash up, and goes on with it when the node knows it. The tool signs the call
+  again under the next nonce (`sendNonceSafe`) when the node does not know the
+  hash, or when it is the hash of an earlier call of the plan: two equal calls
+  (`faucet()`) can be the same bytes when the nonce of the second is read from
+  a node that is behind. After any other failure of a send the node may have
+  the transaction, and the run stops as before (a re-run finds it: the section
+  above).
+- **Still turned away after 30 s.** The stage stops with "… is not sent — the
+  node turned eth_call away 31 time(s) over 30 s (over rate limit)": that call
+  was not sent. Run the stage again. When the call is a fill, the stage
+  cancels its auction before it stops. When the cancel is turned away too, the
+  message says that the auction could not be cancelled: run the stage again
+  soon (it cancels the auction first), or cancel it by hand. When the call is
+  a re-post that follows the `openAuction`, the auction stays open, as after
+  any refused re-post (**Gas limits** above). A receipt that does not come
+  after three waits, and a read outside a call, stop with the messages they
+  had. `verify` fails with "redeem simulation not answered": run it again.
+- **A fill has less time.** The fair window of an 1,800 s auction ends 1,205 s
+  after the open. The tool aims at 1,166 s, and its fills of October 2026 were
+  mined 1,182 to 1,198 s after the open (73 fills), so 7 to 23 s were left.
+  From 5 s before the end of the window on, the tool repeats no request of the
+  fill's own call that was turned away, and from then on a run that had to
+  repeat a request since the auction opened does not pass the fill to the
+  node: the stage cancels the auction and stops ("… no time is left in the
+  auction's window"). Run the stage again. When the wait came earlier, in the
+  re-posts or the reads between the aim and the fill, the auction is cancelled
+  and opened again, as for any missed window (three auctions at most). A run
+  that repeated no request since the auction opened is not held to that
+  moment. In such a run three waits are as before the change: for a block that
+  a node has not got yet, for the next nonce, and inside one request that viem
+  itself asks again (no answer for 10 s; an HTTP error without a JSON-RPC
+  error, after the time in its `Retry-After` header when it has one).
+- **Many refusals in one session.** Other traffic can share the count
+  (measured on 2026-11-18). Do not run another program that reads the endpoint
+  from the same machine during a session. A new workflow run starts on another
+  runner.
+
+The other tools (the planner, the daily mark, `set-bidder`) still use viem's
+own transport. Unit tests: `patient-http`, `recon-rate-limit` (whole trades
+with a signer against a local node that turns requests away). Rehearsed on
+2026-12-23 on a fork behind a proxy that gives the endpoint's answer past 30
+requests in 10 seconds, and for 3 to 10 seconds at each step of a trade: a
+session of 37 trades ended with exit 0 and every fill inside the fair window;
+687 of its 5,239 requests were turned away.
 
 ### Other bidders on the vault (2026-10-13)
 
@@ -818,12 +893,14 @@ vault, not as errors:
   in the auction (see HALT below); and a fill of ours that lost no race and
   either failed in the simulation (the vault refuses it, its gas limit is
   too low, or it failed with the limit and the cause is not known — **Gas
-  limits**) or was mined as a revert. (Other stops come without a cancel,
-  among them: a send that fails or brings no receipt, a simulation that no
-  node ran at all within the read bound, a reference found moved before the
-  re-posts that follow the `openAuction`, one of those re-posts refused or
-  mined as a revert, and a failed read of the auction after a fill that may
-  have lost a race.) After every cancel the auction is read again at a block ≥
+  limits**), was not sent because the node turned it away or because a wait
+  for the node used up its time, or was mined as a revert. (Other stops come
+  without a cancel, among them: a send that fails after it was passed to the
+  node, or that brings no receipt, a simulation that no node ran at all within
+  the read bound, a reference found moved before the re-posts that follow the
+  `openAuction`, one of those re-posts refused or mined as a revert, and a
+  failed read of the auction after a fill that may have lost a race.) After
+  every cancel the auction is read again at a block ≥
   the cancel's and fills by others are recorded; a live re-run of the auctions
   stage with the same plan, once it is past the stage's first checks, cancels
   what was left open before it records any fill or stops on a HALT (the
