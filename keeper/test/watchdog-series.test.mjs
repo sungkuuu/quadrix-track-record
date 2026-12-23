@@ -191,13 +191,13 @@ test('qVOL recompute (red team R47 F5): the watchdog runs scripts/verify.mjs --r
   }
 });
 
-test('scripts/watchdog.mjs check 6: the watchdog itself runs the qVOL recompute and a record that does not verify is one of its problems (run offline in a scratch checkout: the gas check fails for want of a network, the rest is the scratch files)', async () => {
+test('scripts/watchdog.mjs check 6: the watchdog itself runs the qVOL recompute and a record that does not verify is one of its problems (run offline in a scratch checkout: the gas check and the site check fail for want of a network, the rest is the scratch files)', async () => {
   const x = await honestRecord(3);
   // the files watchdog.mjs reads besides the series: one LIVE record with its anchor, one NAV mark
   fs.writeFileSync(path.join(x.tr, 'record-live.jsonl'), JSON.stringify({ seq: 0, date: '2099-02-01' }) + '\n');
   fs.writeFileSync(path.join(x.tr, 'anchors-live.jsonl'), JSON.stringify({ seq: 0, txHash: TX(7) }) + '\n');
   fs.writeFileSync(path.join(x.root, 'keeper', 'nav-marks.jsonl'), JSON.stringify({ postedAt: new Date().toISOString() }) + '\n');
-  const watchdog = (root) => spawnSync(process.execPath, ['--import', OFFLINE, path.join(REPO, 'scripts', 'watchdog.mjs')], { cwd: root, encoding: 'utf8', env: { PATH: process.env.PATH } });
+  const watchdog = (root) => spawnSync(process.execPath, ['--import', OFFLINE, path.join(REPO, 'scripts', 'watchdog.mjs'), '--no-wait'], { cwd: root, encoding: 'utf8', env: { PATH: process.env.PATH } });
   let r = watchdog(x.root);
   assert.equal(r.status, 1, r.stdout + r.stderr); // the gas check cannot reach the RPC offline
   assert.match(r.stdout, /qvol verifies \(verify\.mjs --recompute-only: QVOL 3 records 2099-02-02 → 2099-02-04\)/);

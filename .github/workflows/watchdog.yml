@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       simulate:
-        description: 'trip one check on purpose: stale | anchor | keeper | gas | series-missing | series-stale | series-anchor'
+        description: 'trip one check on purpose: stale | anchor | keeper | gas | series-missing | series-stale | series-anchor | site-fail | site-down'
         required: false
         default: ''
 
@@ -25,13 +25,19 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
+      # The whole history: check 7 looks up in it the scripts that the site serves, and runs none that
+      # neither it nor main has. The checkout leaves no token on the disk.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Check outputs
         id: check
         continue-on-error: true
+        timeout-minutes: 30 # check 7 can take 27: three tries of at most 5 minutes, 2 and 10 minutes apart
         run: |
           set -o pipefail
           node scripts/watchdog.mjs ${{ inputs.simulate && format('--simulate {0}', inputs.simulate) || '' }} 2>&1 | tee watchdog.log
@@ -49,7 +55,7 @@ jobs:
             echo "- run: $RUN_URL"
             echo
             echo '```'
-            cat watchdog.log
+            tail -c 60000 watchdog.log # GitHub refuses a text of more than 65536 characters; the problems are at the end
             echo '```'
           } > alert.md
           existing=$(gh issue list --label watchdog --state open --json number --jq '.[0].number // empty')

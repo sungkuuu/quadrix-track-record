@@ -1403,6 +1403,32 @@ Other CoinGecko callers not covered by this: `keeper/basket-plan.mjs` (source
 A of the reconstitution plan — it degrades to "partial" and source B is
 CoinPaprika) and `keeper/update-nav.mjs` (qX20 NAV, CoinPaprika top-80 fallback).
 
+## The site's copy of the record — check 7 of the watchdog (2026-12-23)
+
+`https://quadrix.finance/record` prints a command that downloads the verifier
+from the site and runs it on the site's copy of this record. The site's build
+makes that copy, from a fixed list of files. The watchdog, scheduled every six
+hours, runs that command with `--recompute-only` and counts the anchor lines.
+It runs the two scripts only when they are versions from this repository, old
+or new. `scripts/watchdog-site.mjs` says which failures it does not count, and
+what it does not see. To run it by hand, at the top of a clone with the whole
+history:
+
+```bash
+node scripts/watchdog.mjs --no-wait
+```
+
+| Symptom | What it means | What to do |
+| --- | --- | --- |
+| watchdog: `site: the check it gives its visitors fails …` | the command does not pass on the site's copy, or a file that it needs is not there | run `node scripts/verify.mjs --dir ./trackrecord --recompute-only` here. **It fails too:** the record is wrong. Start from the FAIL lines it prints. **It passes:** the site's copy is wrong, not the record. For each file the line calls missing or not served, check that it is on the list of files the site's build copies. Add it if it is not, then deploy the site. If every file is on the list, deploy the site again: the copy is older than a postponed opening or than a first line that came late, or its build missed a file or left it empty. |
+| the same line with `VERIFIED, but N records and M anchor lines` | the copy has a record without its anchor line, an anchor line without its record, or two anchor lines for one record | the page's command names the record or the file. It names nothing when one record has two anchor lines and both are on the chain. If the watchdog also reports a missing anchor here, that comes first: the next run of its job adds the anchor. The LIVE job does not: it anchors only the record it has just written. If one record has two anchor lines here, see "A dropped anchor (reorg)" above. If this repository has one anchor line for each record, the copy is older than the line it lacks, and the site's next build brings it. If the message is still there after that build, a file is not on the site's list. |
+| watchdog: `site: the check it gives its visitors was not run …` | on the last of three tries the site gave no verifier. The line ends with the reason; the `note:` lines say what the tries before it gave | open the address in a browser. **It does not open:** the site is down. **It opens:** wait for the watchdog's next run. If that run reports the same, the site turns the runner away: find the rule that does so at the site's host, and run the check by hand until it is changed. |
+| the same line with `is no version of scripts/… from this repository` | the site served a script that main has never had, and a visitor who followed the page may have run it. The watchdog has not. Someone has changed the site, or the site was built from other files than those on main | act at once, also when the site serves a right script by now. Do not run the script; save it with `curl` while it is there. **The line also says that main could not be fetched:** the script can be a version newer than the watchdog's checkout. In a fresh clone, `git log -m --oneline --find-object=<git hash> -- scripts/<name>`, with both from the line, lists the commits that brought it in or replaced it. If there is one, nothing is wrong; no output, or `unable to resolve`, means that there is none. **Otherwise** look at the site's deployments at its host. If there is one that nobody here made, take that access away, then deploy the site again. If all are ours, find the build that took the script from somewhere else than main, then deploy the site again. |
+| watchdog: `could not run the check the site gives its visitors: … the whole history is not here …` | the watchdog looks the site's scripts up in the history of this repository, and its checkout has none or only a part | in the workflow: put `fetch-depth: 0` back in the checkout step. By hand: `git fetch --unshallow`, or run it in a clone. |
+| the same line with another reason, or an issue whose log stops after `series: …` or `checks 1 to 6: …` | check 7 broke off: git or the temporary folder failed, or the step came to its limit of 30 minutes or ran out of memory. The other six checks were done, and what they found is in the issue | wait for the watchdog's next run. If check 7 breaks off again, run the watchdog by hand, as above, and see where it stops. |
+| `note: site: try 1 of 3 failed …` and no `site:` problem | a dropped connection, or a deployment of the site between two reads | nothing. If the note says `is no version of scripts/…`, look the script up as above. |
+| `note: site: not counted until …` | a new series has its first line, and the site's copy is older than that line | nothing before the time it names. If the site's next build does not bring the series, the watchdog counts it. |
+
 ## Exclusion list
 
 `EXCLUDE` in `keeper/update-nav.mjs` (mirrored as `QX20_EXCLUDE` in `keeper/paper-index.mjs`, the base set qDEFI · qREV · qAI and Triens' Quality sleeve reuse (Barbell has no universe screen)) is matched by uppercase ticker; dated changes are gated by run date — `LEGACY_EXCLUDE` (nine tickers, excluded through 2026-09-30, decision 2026-09-23-qx20-exclusion-list) and `EXCLUDE_FROM` (XAUT, gold-pegged like PAXG, excluded from 2026-10-01, decision 2026-09-28-qx20-xaut-exclusion; EURSAFO and USDY, tokenised RWA/money-market shares, U, OUSD and USDGO, stablecoins, RETH, a staking derivative, JLP, an LP token, and WBNB, a wrapped token, excluded from 2027-01-01, decision 2026-12-29-qx20-eight-exclusions) — so each takes effect at the first run of its month, the monthly reconstitution (2026-10 for the nine and XAUT, 2027-01 for the eight); `keeper/test/exclusion-list.test.mjs` checks the dates and that the two lists are the same; the site keeps its own copies: `src/pages/Engine.tsx` `DEMO_OPTIONS` (where PAXG is) and `scripts/gen-qx20-series.mjs`; `src/engine/indexEngine.ts` holds only the ten base names, the legacy nine and the dated additions.

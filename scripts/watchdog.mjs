@@ -16,17 +16,25 @@
  *      without an anchor),
  *   6. the qVOL realized line verifies: scripts/verify.mjs --recompute-only
  *      --series qvol (hashes, chain, every value recomputed, the decision
- *      binding; no network) — a fresh, anchored line can still be wrong.
+ *      binding; no network) — a fresh, anchored line can still be wrong,
+ *   7. the check the site gives its visitors passes: the verifier the site
+ *      serves, run on the site's copy of this record (scripts/watchdog-site.mjs)
+ *      — a copy can be wrong while every file here is right. A verifier that is
+ *      no version from this repository is not run, and trips the check.
  *
  * Exit 1 with a report on stdout when anything trips; the workflow turns that
  * into an issue. `--simulate <check>` trips one check on purpose so the alert
  * path itself can be tested — an untested alarm is not an alarm.
+ * `--site <url>` points check 7 at another copy. `--no-wait` gives it one try;
+ * without it there are up to three, 2 and 10 minutes apart.
  */
 import fs from 'node:fs';
 import { checkSeries, recomputeSeries, SIMULATE as SERIES_SIMULATE } from './watchdog-series.mjs';
+import { checkSite, SITE, SIMULATE as SITE_SIMULATE } from './watchdog-site.mjs';
 
 const RPC = 'https://sepolia-rpc.giwa.io';
 const simulate = process.argv.includes('--simulate') ? process.argv[process.argv.indexOf('--simulate') + 1] : null;
+const site = process.argv.includes('--site') ? process.argv[process.argv.indexOf('--site') + 1] : SITE;
 const lines = (p) => fs.readFileSync(p, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
 const problems = [];
 const now = Date.now();
@@ -88,6 +96,18 @@ try {
 
 console.log(`checked ${records.length} records, ${anchors.length} anchors, last mark ${lastMark.postedAt}`);
 console.log(`series: ${seriesSummary.join(' · ')}`);
+// printed before check 7 begins: the step's time limit, or a lack of memory, can end the run in the middle of it
+if (problems.length) console.log(`checks 1 to 6: ${problems.length} problem(s)\n- ${problems.join('\n- ')}`);
+
+// 7. the check the site gives its visitors (last, after the lines above: it may wait 12 minutes)
+try {
+  const w = await checkSite({ base: site, now, simulate: SITE_SIMULATE.includes(simulate) ? simulate : null, ...(process.argv.includes('--no-wait') ? { waitsMin: [] } : {}) });
+  problems.push(...w.problems);
+  console.log(`site: ${w.summary}`);
+  for (const n of w.notes) console.log(`note: ${n}`);
+} catch (e) {
+  problems.push(`could not run the check the site gives its visitors: ${e.message}`);
+}
 if (problems.length) {
   console.log(`\nPROBLEMS (${problems.length})${simulate ? ' — simulated: ' + simulate : ''}`);
   for (const p of problems) console.log(`- ${p}`);
