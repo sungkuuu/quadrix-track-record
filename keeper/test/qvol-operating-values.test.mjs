@@ -94,18 +94,22 @@ test('O1 retries (at most 3 attempts per call, waits 2 s then 4 s): an exchange 
 test('O2 call spacing (250 ms between Binance calls): the spacing measured at its real value, at none and at twice that gives the same line', async (t) => {
   assert.equal(BINANCE_SPACING_MS, 250);
   const want = await control;
-  // the keeper waits 250 ms less the time since its last call; a timer may fire a few ms early, and a doubled
-  // wait doubles only the part the keeper waited: the floors leave that room (the measured gaps are printed)
-  for (const [label, wait, floor] of [['250 ms (real)', sleep, BINANCE_SPACING_MS - 10], ['about 500 ms', (ms) => sleep(2 * ms), BINANCE_SPACING_MS + 100], ['0 ms', null, 0]]) {
+  // on the test's own clock, however slow the machine is: a call takes 100 ms, and the keeper waits the rest of the 250;
+  // before the last call, the daily candle, it waits all of them
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const pass = (ms) => new Promise((resolve) => setImmediate(() => resolve(now += ms)));
+  for (const [label, wait, gap, last] of [['250 ms (real)', pass, 250, 350], ['500 ms', (ms) => pass(ms + 250), 500, 600], ['no wait', null, 100, 100]]) {
     const at = [];
     const timed = (fetch) => async (url, init) => {
-      at.push(Date.now());
+      at.push(now);
+      now += 100;
       return fetch(url, init);
     };
     const r = await second({ wrap: timed, ...(wait ? { wait } : {}) });
     assert.equal(r.code, 0, r.err);
     assert.equal(at.length, CALLS, label);
-    assert.ok(Math.min(...gaps(at)) >= floor, `${label}: gaps ${gaps(at).join(', ')} ms`);
+    assert.deepEqual(gaps(at), [...Array(CALLS - 2).fill(gap), last], label);
     assert.ok(r.file.equals(want), `${label}: the line differs`);
     t.diagnostic(`spacing ${label}: gaps between the ${CALLS} calls ${gaps(at).join(', ')} ms`);
   }

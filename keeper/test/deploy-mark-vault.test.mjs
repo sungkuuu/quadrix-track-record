@@ -62,6 +62,9 @@ const ROLE = { PROPOSER_ROLE: keccak256(toHex('PROPOSER_ROLE')), CANCELLER_ROLE:
  * A JSON-RPC server. `lagReads` reads of the new vault's code after the receipt fail; `receipts` false = never mined;
  * `ref` overrides the reference vault (code, symbol, guardian); `revertSetGuardian` mines setGuardian as reverted;
  * `tlRoles` = the roles (names) the guardian holds on the timelock TL; `vault` presets the new vault's state.
+ * `waiting` resolves once the tool has waited for a receipt for a while (it has asked for one, and its last 25 requests were
+ * that one and the polls for a block and for the transaction), or when it goes on without one and broadcasts again.
+ * `onDisk` = the statuses in the tool's log at each broadcast, read when the broadcast reaches the server.
  */
 function server({ receipts = true, lagReads = 0, ref = {}, revertSetGuardian = false, tlRoles = [], vault = {}, index = 'qbtc2x' } = {}) {
   const calls = [];
@@ -70,6 +73,10 @@ function server({ receipts = true, lagReads = 0, ref = {}, revertSetGuardian = f
   let block = 100;
   let lag = lagReads;
   let deployed = vault.deployed ?? false;
+  const onDisk = [];
+  let polls = 0; // requests in a row that only wait for a receipt
+  let isWaiting;
+  const waiting = new Promise((resolve) => { isWaiting = resolve; });
   const want = expectedRuntime(MOCK_USD);
   const [name, symbol] = NAMES[index];
   const st = {
@@ -79,6 +86,9 @@ function server({ receipts = true, lagReads = 0, ref = {}, revertSetGuardian = f
   const refCode = ref.code ?? ARTIFACT.deployedBytecode.replace(/a2646970667358221220[0-9a-f]{64}/, `a2646970667358221220${'1'.repeat(64)}`);
   const handle = (method, params) => {
     calls.push(method);
+    const poll = method === 'eth_getTransactionReceipt' || (polls > 0 && ['eth_blockNumber', 'eth_getTransactionByHash'].includes(method));
+    polls = poll ? polls + 1 : 0;
+    if (polls === 25) isWaiting();
     switch (method) {
       case 'eth_chainId': return hex(91342);
       case 'web3_clientVersion': return 'anvil/v1.5.1';
@@ -118,6 +128,8 @@ function server({ receipts = true, lagReads = 0, ref = {}, revertSetGuardian = f
         return serializeTransaction({ chainId: Number(t.chainId), nonce: Number(t.nonce), to: t.to ?? undefined, data: t.data, gas: BigInt(t.gas), value: 0n, ...fee });
       }
       case 'eth_sendRawTransaction': {
+        onDisk.push(fs.existsSync(OUT[0]) ? readLog().map((l) => l.status) : []);
+        if (onDisk.length > 1) isWaiting();
         const { to, data, nonce } = parseTransaction(params[0]);
         if (nonce !== sent.length) throw Object.assign(new Error(`nonce ${nonce}, expected ${sent.length}`), { code: -32000 });
         const h = keccak256(params[0]);
@@ -154,16 +166,19 @@ function server({ receipts = true, lagReads = 0, ref = {}, revertSetGuardian = f
       res.end(JSON.stringify(Array.isArray(msg) ? msg.map(one) : one(msg)));
     });
   });
-  return new Promise((resolve) => srv.listen(0, '127.0.0.1', () => resolve({ srv, url: `http://127.0.0.1:${srv.address().port}`, calls, sent, st })));
+  return new Promise((resolve) => srv.listen(0, '127.0.0.1', () => resolve({ srv, url: `http://127.0.0.1:${srv.address().port}`, calls, sent, st, waiting, onDisk })));
 }
 
-function runTool(args, { killAfterMs = null, keeper = KEEPER_DIR } = {}) {
+/** Runs the tool. It is killed (SIGKILL) when `killOn` resolves: at a point of the run, not after a time, because how long
+ *  the tool takes to get there depends on the machine. A run that never gets there is ended after five minutes (SIGTERM). */
+function runTool(args, { killOn = null, keeper = KEEPER_DIR } = {}) {
   return new Promise((resolve) => {
     const p = spawn(process.execPath, [path.join(keeper, 'deploy-mark-vault.mjs'), ...args], { env: { PATH: process.env.PATH } });
     let out = '';
     p.stdout.on('data', (d) => (out += d));
     p.stderr.on('data', (d) => (out += d));
-    const t = killAfterMs ? setTimeout(() => p.kill('SIGKILL'), killAfterMs) : null;
+    killOn?.then(() => p.kill('SIGKILL'));
+    const t = killOn ? setTimeout(() => p.kill('SIGTERM'), 300_000) : null;
     p.on('close', (code, sig) => { if (t) clearTimeout(t); resolve({ code, sig, out }); });
   });
 }
@@ -172,12 +187,13 @@ const live = (url) => ['--live', '--confirm', 'EXECUTE', '--rpc', url, '--from',
 
 test('the transaction is logged as soon as it is signed, before the broadcast — a receipt that never comes still leaves the hash and nonce on disk', async () => {
   reset();
-  const { srv, url } = await server({ receipts: false });
+  const { srv, url, waiting, onDisk } = await server({ receipts: false });
   try {
-    const r = await runTool(['--index', 'qbtc2x', '--manager', FROM, '--guardian', GUARD, ...live(url)], { killAfterMs: 4000 });
+    const r = await runTool(['--index', 'qbtc2x', '--manager', FROM, '--guardian', GUARD, ...live(url)], { killOn: waiting });
     assert.equal(r.sig, 'SIGKILL', r.out);
+    assert.deepEqual(onDisk, [['signed']], 'signed (hash, nonce) before the broadcast');
     const log = readLog();
-    assert.deepEqual(log.map((l) => l.status), ['signed', 'sent'], 'signed (hash, nonce) before the broadcast, sent after it');
+    assert.deepEqual(log.map((l) => l.status), ['signed', 'sent'], 'signed before the broadcast, sent after it');
     assert.match(log[0].tx, /^0x[0-9a-f]{64}$/);
     assert.equal(log[0].nonce, 0);
     assert.equal(log[1].tx, log[0].tx);
@@ -216,7 +232,7 @@ test('review r1: a deployment that was signed but has no outcome in the log, and
   reset();
   let s = await server({ receipts: false });
   try {
-    const r = await runTool(['--index', 'qbtc2x', '--manager', FROM, '--guardian', GUARD, ...live(s.url)], { killAfterMs: 4000 });
+    const r = await runTool(['--index', 'qbtc2x', '--manager', FROM, '--guardian', GUARD, ...live(s.url)], { killOn: s.waiting });
     assert.equal(r.sig, 'SIGKILL', r.out);
   } finally {
     s.srv.close();

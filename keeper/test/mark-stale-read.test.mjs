@@ -17,7 +17,7 @@
  *
  *   node --test keeper/test/mark-stale-read.test.mjs
  */
-import { test } from 'node:test';
+import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -28,7 +28,9 @@ import {
 } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { markBasket } from '../basket-mark.mjs';
-import { READ_TIMING } from '../readback.mjs';
+import { ownClock } from './own-clock.mjs';
+
+beforeEach((t) => { ownClock(t.mock); }); // the tool's own bound of 30 s, in waits that take no real time
 
 const VAULT = getAddress(`0x${'a1'.repeat(20)}`);
 const AKE = getAddress(`0x${'b2'.repeat(20)}`);
@@ -171,13 +173,6 @@ function fakeChain({ banded, refs, nav = 1_000_000n, lag = 0, afterTx = null, em
   return Object.assign(chain, { clients: { publicClient, wallet } });
 }
 
-/** Shortens the read bound for one test. */
-function shortTiming(t, waitMs) {
-  const saved = { ...READ_TIMING };
-  Object.assign(READ_TIMING, { waitMs, stepMs: 1 });
-  t.after(() => Object.assign(READ_TIMING, saved));
-}
-
 function mark(t, chain, { level = 100, members = ['AKE', 'UNI'], prices } = {}) {
   const keeperDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mark-stale-'));
   t.after(() => fs.rmSync(keeperDir, { recursive: true, force: true }));
@@ -199,7 +194,6 @@ const AKE_AT_STEP_2 = { AKE: 0.004067025, UNI: 0.1 };
 const akePosts = (r) => r.posted.ref.AKE.map((x) => x.price);
 
 test('day-band vault, lagging node: both steps of 2026-12-21 are posted, nothing refused', async (t) => {
-  shortTiming(t, 2_000);
   const chain = fakeChain({ banded: true, refs: REFS, lag: 2 });
   const r = await mark(t, chain, { prices: AKE_BELOW_BAND });
   assert.deepEqual(r.refused, []);
@@ -209,7 +203,6 @@ test('day-band vault, lagging node: both steps of 2026-12-21 are posted, nothing
 });
 
 test('vault without a day band, lagging node: both steps are posted, nothing refused', async (t) => {
-  shortTiming(t, 2_000);
   const chain = fakeChain({ banded: false, refs: REFS, lag: 2 });
   const r = await mark(t, chain, { prices: AKE_AT_STEP_2 });
   assert.deepEqual(r.refused, []);
@@ -220,7 +213,6 @@ test('vault without a day band, lagging node: both steps are posted, nothing ref
 
 for (const banded of [true, false]) {
   test(`after the first receipt (a setNav) every read and simulation names a block at or above it (day band: ${banded})`, async (t) => {
-    shortTiming(t, 2_000);
     const chain = fakeChain({ banded, refs: REFS, lag: 2 });
     // UNI is no longer a member, so part (c) reads inRemoval after the posts.
     const r = await mark(t, chain, { level: 101, members: ['AKE'], prices: AKE_AT_STEP_2 });
@@ -234,7 +226,6 @@ for (const banded of [true, false]) {
 
 for (const lag of [0, 2]) {
   test(`a second step that is outside the band on the chain is still refused (${lag ? 'lagging' : 'fresh'} node)`, async (t) => {
-    shortTiming(t, 2_000);
     // Another sender puts AKE back to its start right after the first round.
     const afterTx = (c, n) => { if (n === 1) c.mine((s) => { s.refs[AKE].price = START; }); };
     const chain = fakeChain({ banded: true, refs: REFS, lag, afterTx });
@@ -249,7 +240,6 @@ for (const lag of [0, 2]) {
 }
 
 test('a node that never catches up: refused as that, not as NavMoveTooLarge; one simulation waits out the bound, later ones get one try', async (t) => {
-  shortTiming(t, 20);
   const chain = fakeChain({ banded: true, refs: REFS, lag: Infinity });
   // Both assets need a second step: 1000000000 -> 851000000 -> 800000000.
   await assert.rejects(mark(t, chain, { prices: { AKE: 0.0038, UNI: 0.08 } }), (e) => {
@@ -266,7 +256,6 @@ test('a node that never catches up: refused as that, not as NavMoveTooLarge; one
 });
 
 test('a node that waits out the bound once and then catches up: after a successful simulation the next one gets the full bound again', async (t) => {
-  shortTiming(t, 50);
   // Behind for the whole second batch; caught up for AKE's own simulation;
   // after AKE's receipt one call of each method lags, as usual.
   const chain = fakeChain({ banded: true, refs: REFS, lag: (n) => (n === 1 ? Infinity : 1), catchUpAt: 'setRefPrice' });
@@ -279,7 +268,6 @@ test('a node that waits out the bound once and then catches up: after a successf
 });
 
 test('an empty code read before the first receipt is asked again, and the day band is seen', async (t) => {
-  shortTiming(t, 2_000);
   const chain = fakeChain({ banded: true, refs: REFS, emptyCode: 1 });
   const r = await mark(t, chain, { prices: AKE_BELOW_BAND });
   assert.equal(chain.codeReads, 2);
@@ -288,7 +276,6 @@ test('an empty code read before the first receipt is asked again, and the day ba
 });
 
 test('a code read that stays empty stops the run, naming the read; nothing is sent', async (t) => {
-  shortTiming(t, 20);
   const chain = fakeChain({ banded: true, refs: REFS, emptyCode: Infinity });
   await assert.rejects(mark(t, chain, { prices: AKE_BELOW_BAND }), /code at the vault 0x[0-9a-fA-F]{40} at latest: no answer after \d+ read\(s\).*eth_getCode answered empty/);
   assert.ok(chain.codeReads > 1);
@@ -296,7 +283,6 @@ test('a code read that stays empty stops the run, naming the read; nothing is se
 });
 
 test('real viem clients with a local account: a node that answers eth_fillTransaction from one block behind cannot refuse the second step', async (t) => {
-  shortTiming(t, 2_000);
   const abi = parseAbi([
     'function navPerShare() view returns (uint256)', 'function assetCount() view returns (uint256)', 'function assets(uint256) view returns (address)',
     'function refPrice(address) view returns (uint256)', 'function setRefPrice(address asset, uint256 price)', 'error NavMoveTooLarge()',

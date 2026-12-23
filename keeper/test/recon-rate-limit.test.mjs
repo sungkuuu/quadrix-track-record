@@ -17,11 +17,12 @@ import { fileURLToPath } from 'node:url';
 import { createWalletClient, getAddress, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { savePlan, loadPlan, toRefPrice, readVault, makeReader, chainFor, VAULT_ABI } from '../basket-plan.mjs';
-import { READ_TIMING } from '../readback.mjs';
+import { READ_TIMING, READ_WAIT_MS, READ_STEP_MS } from '../readback.mjs';
 import { patientHttp, newPatience } from '../patient-http.mjs';
 import { call, runTrade, stageVerify, GAS } from '../basket-recon.mjs';
 import { FakeChain } from './fake-chain.mjs';
 import { startNode, OVER_RATE_LIMIT } from './fake-rpc.mjs';
+import { ownClock } from './own-clock.mjs';
 
 const RECON = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'basket-recon.mjs');
 const PK = `0x${'11'.repeat(32)}`; // a throwaway key
@@ -37,7 +38,11 @@ const SHORT = { ...TRADE, duration: 300 };
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'recon-limit-'));
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
-beforeEach(() => { READ_TIMING.stepMs = 2; READ_TIMING.waitMs = 5_000; });
+let clock;
+beforeEach((t) => {
+  Object.assign(READ_TIMING, { waitMs: READ_WAIT_MS, stepMs: READ_STEP_MS });
+  clock = ownClock(t.mock); // of the tool and of the node: no wait takes real time
+});
 
 function newChain() {
   const c = new FakeChain({
@@ -83,16 +88,14 @@ async function trade({ turnAway = () => null, plain = false, t = TRADE, fill = '
     keeperAddr: KEEPER.address, keeperWallet: wallet, bidderAddr: KEEPER.address, bidderWallet: wallet,
   };
   let error = null;
-  const t0 = Date.now();
   try {
     ctx.reader = await makeReader(node.url, { paceMs: 0, transport });
     ctx.pc = ctx.reader.publicClient;
     await run(ctx);
   } catch (e) { error = e; }
-  const ms = Date.now() - t0;
   await node.close();
   return {
-    error, ms, chain, plan: ctx.plan, node, lines, patience, sent: chain.sent.map((s) => s.functionName),
+    error, chain, plan: ctx.plan, node, lines, patience, sent: chain.sent.map((s) => s.functionName),
     open: chain.head.state.auctions.filter((a) => a.open).length, offersOf: (fn) => node.offers.filter((o) => o.fn === fn),
   };
 }
@@ -349,19 +352,34 @@ test('a revert is thrown at once, as before: no wait, the same two simulations',
 
 // --------------------------------------------------- the time a fill has
 test('no wait inside the fill\'s call goes on past the end of its window: cancelled and stopped, long before the bound', async () => {
-  READ_TIMING.waitMs = 20_000;
-  READ_TIMING.stepMs = 50;
-  const r = await trade({ t: SHORT, turnAway: toTheEnd(theCall('fill')) });
+  const away = toTheEnd(theCall('fill'));
+  const r = await trade({
+    t: SHORT,
+    turnAway: (q, lines) => {
+      const answer = away(q, lines);
+      if (answer) clock.pass(1);
+      return answer;
+    },
+  });
   assert.ok(isRefused(r.error));
-  assert.match(r.error.message, /is not sent — the node turned eth_call away \d+ time\(s\) over \d s \(over rate limit\), and no time is left in the auction's window; auction 0 is cancelled$/);
-  assert.ok(r.ms < 8_000, `${r.ms} ms`);
+  assert.match(r.error.message, /is not sent — the node turned eth_call away 2 time\(s\) over 1 s \(over rate limit\), and no time is left in the auction's window; auction 0 is cancelled$/);
+  assert.deepEqual(clock.waits, [999]); // one, for the rest of the second
   assert.deepEqual(r.sent, CANCELLED);
 });
 
 const HELD_BACK = /^fill #1 .* is not sent — the run had to wait for the node, and no time is left in the auction's window; auction 0 is cancelled$/;
 test('a wait that ends too late: the fill is not sent although the node answers again', async () => {
+  READ_TIMING.stepMs = 100;
   let n = 0;
-  const r = await trade({ t: SHORT, turnAway: (q) => (!theCall('fill')(q) ? null : ++n === 1 ? OVER_RATE_LIMIT : { delayMs: 1_100 }) });
+  const r = await trade({
+    t: SHORT,
+    turnAway: (q) => {
+      if (!theCall('fill')(q)) return null;
+      if (++n === 1) return OVER_RATE_LIMIT;
+      clock.pass(901); // the answer comes 1 ms after the second that the fill has
+      return null;
+    },
+  });
   assert.ok(isRefused(r.error));
   assert.match(r.error.message, HELD_BACK);
   assert.equal(n, 2);
@@ -370,9 +388,17 @@ test('a wait that ends too late: the fill is not sent although the node answers 
 });
 
 test('a wait, then a slow answer to any request before the send: the fill is not passed to the node past its moment', async () => {
+  READ_TIMING.stepMs = 100;
   for (const method of ['eth_getTransactionCount', 'eth_maxPriorityFeePerGas']) {
     let n = 0;
-    const r = await trade({ t: SHORT, turnAway: (q) => (theCall('fill')(q) && ++n === 1 ? OVER_RATE_LIMIT : n > 0 && q.method === method ? { delayMs: 1_100 } : null) });
+    const r = await trade({
+      t: SHORT,
+      turnAway: (q) => {
+        if (theCall('fill')(q) && ++n === 1) return OVER_RATE_LIMIT;
+        if (n > 0 && q.method === method) clock.pass(901);
+        return null;
+      },
+    });
     assert.ok(isRefused(r.error), `${method}: ${r.error?.message}`);
     assert.match(r.error.message, HELD_BACK, method);
     assert.deepEqual(r.offersOf('fill'), [], method);
@@ -383,7 +409,14 @@ test('a wait, then a slow answer to any request before the send: the fill is not
 test('a run that did not wait for the node since the open is not held to that moment: a slow answer is followed by the fill, as before', async () => {
   for (const waits of [0, 1]) { // 1: before the open
     let left = waits;
-    const r = await trade({ t: SHORT, turnAway: (q) => (theCall('setRefPrice')(q) && left-- > 0 ? OVER_RATE_LIMIT : theCall('fill')(q) ? { delayMs: 1_100 } : null) });
+    const r = await trade({
+      t: SHORT,
+      turnAway: (q) => {
+        if (theCall('setRefPrice')(q) && left-- > 0) return OVER_RATE_LIMIT;
+        if (theCall('fill')(q)) clock.pass(1_001);
+        return null;
+      },
+    });
     assert.equal(r.error, null, r.error?.message);
     assert.deepEqual(r.sent, SESSION);
     assert.equal(r.patience.waits, waits);
@@ -406,16 +439,16 @@ test('--fill natural: our fill has the whole auction, not the fair window', asyn
 });
 
 test('a wait before the factor is read used up the window: the auction is cancelled and opened again, as for a missed window', async () => {
-  READ_TIMING.waitMs = 5_000;
-  let t0 = null;
+  let left = 1; // refusal, with a wait of 1 s after it
   let opened = false;
   const r = await trade({
     t: SHORT,
     turnAway: (q) => {
       if (q.fn === 'openAuction') opened = true;
       if (!opened || !theCall('setRefPrice')(q)) return null;
-      t0 ??= Date.now();
-      return Date.now() - t0 < 1_100 ? OVER_RATE_LIMIT : null;
+      if (left-- <= 0) return null;
+      clock.pass(1); // so the wait ends 1 ms after the second that the fill has
+      return OVER_RATE_LIMIT;
     },
   });
   assert.equal(r.error, null, r.error?.message);
@@ -437,7 +470,8 @@ test('verify: a redeem simulation that is turned away to the end is not called a
 });
 
 // ------------------------------------------------------------ the command
-test('the command itself, live with a key: the reader and the signer both ask again', async () => {
+test('the command itself, live with a key: the reader and the signer both ask again', async ({ mock }) => {
+  mock.restoreAll(); // the command is a process of its own, on the real clock
   const chain = newChain();
   const left = new Set(['eth_chainId', 'eth_call fill', 'eth_sendRawTransaction fill']);
   const node = await startNode(chain, { clientVersion: 'anvil/v1.0', turnAway: (q) => (left.delete(q.fn && q.method !== 'eth_chainId' ? `${q.method} ${q.fn}` : q.method) ? OVER_RATE_LIMIT : null) });

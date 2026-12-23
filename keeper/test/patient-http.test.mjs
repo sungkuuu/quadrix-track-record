@@ -11,12 +11,13 @@ import { createPublicClient, createWalletClient, getAddress, http as viemHttp, k
 import { privateKeyToAccount } from 'viem/accounts';
 import { patientHttp, newPatience, turnedAway, awayText, limited, nodeRefusal } from '../patient-http.mjs';
 import { isNonceRace } from '../nonce-race.mjs';
-import { READ_TIMING } from '../readback.mjs';
+import { READ_TIMING, READ_WAIT_MS, READ_STEP_MS } from '../readback.mjs';
 import { VAULT_ABI, chainFor, toRefPrice } from '../basket-plan.mjs';
 import { FakeChain } from './fake-chain.mjs';
 import { startNode, OVER_RATE_LIMIT } from './fake-rpc.mjs';
+import { ownClock } from './own-clock.mjs';
 
-beforeEach(() => { READ_TIMING.stepMs = 2; READ_TIMING.waitMs = 5_000; });
+beforeEach(() => { READ_TIMING.stepMs = 2; READ_TIMING.waitMs = READ_WAIT_MS; }); // the tool's own bound; where it has to run out, a test shortens it or takes the clock (refusing)
 
 /** A server whose paths are nodes: `on(script)` gives the URL of one that
  *  answers its n-th request (from 1) with script(request, n) — { result },
@@ -44,11 +45,21 @@ function on(script) {
   nodes.set(new URL(url).pathname, node);
   return node;
 }
+/** The transport with a minute for each request instead of viem's 10 s: many run at the same time here, and one that a slow
+ *  machine did not finish in time would be asked twice. */
+const unhurried = (transport) => (params) => transport({ ...params, timeout: 60_000 });
 function client(node, extra = {}) {
   const state = newPatience();
   const lines = [];
-  const transport = patientHttp(node.url, { state, log: (m) => lines.push(m) });
+  const transport = unhurried(patientHttp(node.url, { state, log: (m) => lines.push(m) }));
   return { state, lines, transport, pc: createPublicClient({ chain: chainFor(node.url), transport }), ...extra };
+}
+/** A node that turns every request away, each after `ms` on a clock of the test, and the tool with its own step and bound: they
+ *  run out after a number of answers, however slow the machine is. */
+function refusing(mock, ms) {
+  READ_TIMING.stepMs = READ_STEP_MS;
+  const clock = ownClock(mock);
+  return { clock, node: on(() => { clock.pass(ms); return OVER_RATE_LIMIT; }) };
 }
 const failure = async (p) => { try { await p; } catch (e) { return e; } throw new Error('it did not fail'); };
 const err = (code, message, status = 200, data) => ({ http: status, error: { code, message, ...(data !== undefined ? { data } : {}) } });
@@ -119,7 +130,7 @@ test('a read is asked again after every answer that did not judge it, and at onc
       assert.equal(limited(e), false, what);
       assert.deepEqual(lines, [], what);
       const viem = on(() => answer); // as often as viem's own transport asks
-      await failure(createPublicClient({ chain: chainFor(viem.url), transport: viemHttp(viem.url) }).request(read));
+      await failure(createPublicClient({ chain: chainFor(viem.url), transport: unhurried(viemHttp(viem.url)) }).request(read));
       assert.equal(node.asked.length, viem.asked.length, what);
     }),
   ]);
@@ -134,44 +145,42 @@ test('viem\'s own transport asks once after -32016, whatever the HTTP status: th
   }
 });
 
-test('a node that goes on turning a read away: the node\'s own error at the end of the bound, marked and logged', async () => {
-  READ_TIMING.waitMs = 60;
-  const node = on(() => OVER_RATE_LIMIT);
+test('a node that goes on turning a read away: the node\'s own error at the end of the bound, marked and logged', async ({ mock }) => {
+  const { clock, node } = refusing(mock, 100);
   const { pc, state, lines } = client(node);
-  const t0 = Date.now();
   const e = await failure(pc.readContract({ address: `0x${'11'.repeat(20)}`, abi: VAULT_ABI, functionName: 'assetCount' }));
-  const ms = Date.now() - t0;
-  assert.ok(ms >= 60 && ms < 1_000, `${ms} ms`);
+  assert.equal(node.asked.length, 29);
+  assert.deepEqual(clock.waits, [...Array(27).fill(1_000), 200]); // the 28th answer came after 29.8 s of the 30
   assert.equal(e.walk((x) => x.code != null).code, -32016);
   const mark = turnedAway(e); // found through viem's wrapping
   assert.equal(mark.method, 'eth_call');
   assert.equal(mark.why, 'over rate limit');
-  assert.equal(mark.times, node.asked.length);
-  assert.ok(mark.ms >= 60);
-  assert.equal(state.waits, node.asked.length - 1);
+  assert.equal(mark.times, 29);
+  assert.equal(mark.ms, 30_100);
+  assert.equal(state.waits, 28);
   assert.equal(lines.length, 1);
-  assert.match(lines[0], /^ {2}\(the node turned eth_call away \d+ time\(s\) over \d+\.\d s — over rate limit; not asked again\)$/);
+  assert.equal(lines[0], '  (the node turned eth_call away 29 time(s) over 30.1 s — over rate limit; not asked again)');
 });
 
-test('the moment a call has to be sent by ends the wait before the bound; past it there is one request; the next call has the bound again', async () => {
-  const node = on(() => OVER_RATE_LIMIT);
+test('the moment a call has to be sent by ends the wait before the bound; past it there is one request; the next call has the bound again', async ({ mock }) => {
+  const { clock, node } = refusing(mock, 1);
   const { pc, state } = client(node);
-  state.sendBy = { at: Date.now() + 40, waits: 0 };
-  let t0 = Date.now();
-  await failure(pc.request({ method: 'eth_blockNumber' }));
-  assert.ok(Date.now() - t0 >= 38 && Date.now() - t0 < 1_000, `${Date.now() - t0} ms`);
-  const before = node.asked.length;
-  const waits = state.waits;
+  /** One call: how often the node was asked, and the waits in between. */
+  const asked = async () => {
+    const before = [node.asked.length, clock.waits.length];
+    const e = await failure(pc.request({ method: 'eth_blockNumber' }));
+    const times = node.asked.length - before[0];
+    assert.equal(turnedAway(e).times, times);
+    return [times, clock.waits.slice(before[1])];
+  };
+  state.sendBy = { at: Date.now() + 1_500, waits: 0 };
+  assert.deepEqual(await asked(), [3, [1_000, 498]]); // answers after 1, 1,002 and 1,501 ms
+  assert.equal(state.waits, 2);
   state.sendBy = { at: Date.now() - 1, waits: 0 };
-  const e = await failure(pc.request({ method: 'eth_blockNumber' }));
-  assert.equal(node.asked.length, before + 1);
-  assert.equal(state.waits, waits);
-  assert.equal(turnedAway(e).times, 1);
+  assert.deepEqual(await asked(), [1, []]);
+  assert.equal(state.waits, 2);
   state.sendBy = null;
-  READ_TIMING.waitMs = 50;
-  t0 = Date.now();
-  await failure(pc.request({ method: 'eth_blockNumber' }));
-  assert.ok(Date.now() - t0 >= 48, `${Date.now() - t0} ms`);
+  assert.deepEqual(await asked(), [31, [...Array(29).fill(1_000), 970]]);
 });
 
 test('two requests at the same time wait for themselves only', async () => {
@@ -294,14 +303,14 @@ test('after a wait, a transaction is not passed to the node past the moment it h
   }
 });
 
-test('a signed transaction that is turned away to the end of the bound: marked, and nothing was passed to the node', async () => {
-  READ_TIMING.waitMs = 40;
-  const node = on(() => OVER_RATE_LIMIT);
+test('a signed transaction that is turned away to the end of the bound: marked, and nothing was passed to the node', async ({ mock }) => {
+  const { clock, node } = refusing(mock, 100);
   const c = client(node);
   const e = await failure(sendRaw(c));
   assert.equal(turnedAway(e).method, 'eth_sendRawTransaction');
   assert.equal(c.state.offered, 0);
-  assert.ok(node.asked.length > 1);
+  assert.equal(node.asked.length, 29);
+  assert.equal(clock.waits.length, 28);
   assert.equal(new Set(node.asked.map((q) => q.params[0])).size, 1);
 });
 
@@ -342,4 +351,6 @@ test('with a node that answers, the requests are viem\'s own: reads, a simulatio
   }
   assert.ok(seen[0].requests.length >= 8);
   assert.deepEqual(seen[1], seen[0]);
+  const limit = (transport) => transport({}).config.timeout; // of one request; client() gives it a minute
+  assert.equal(limit(patientHttp('http://127.0.0.1')), limit(viemHttp('http://127.0.0.1')));
 });

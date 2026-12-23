@@ -14,12 +14,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { getAddress } from 'viem';
 import { savePlan, loadPlan, toRefPrice, readVault, referenceGuardNote, firstPriceGateNote } from '../basket-plan.mjs';
-import { READ_TIMING } from '../readback.mjs';
 import { stageAnnounce, stageExecute, stageFirstPrices, stageAuctions, stageFinalize, stageVerify, settleSent, requireNothingPending, reconcileSession, runTrade, call, requireSizingBeforeExecute, runDay7, GAS } from '../basket-recon.mjs';
 import { FakeChain, ZERO32 } from './fake-chain.mjs';
-
-READ_TIMING.stepMs = 2; // the bound stays 30 s of fake waits; each wait is 2 ms here
-READ_TIMING.waitMs = 400;
+import { ownClock } from './own-clock.mjs';
 
 const V = getAddress('0x88d3b5f638fe0d331797c612a5496bd8f0491fd4');
 const OWNER = getAddress('0x8c23d05ea268a9c183ee033cf07cfec38d0f7902');
@@ -35,7 +32,10 @@ const REF_CRV = toRefPrice(0.5, 8);
 const REF_ASTER = toRefPrice(1.2, 8);
 
 let dir;
-beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'recon-rb-')); });
+beforeEach((t) => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'recon-rb-'));
+  ownClock(t.mock); // the tool's own bound of 30 s, in waits that take no real time
+});
 
 function newChain({ lagReads = 0 } = {}) {
   const c = new FakeChain({

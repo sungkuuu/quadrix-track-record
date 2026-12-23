@@ -6,15 +6,14 @@
  *
  *   node --test keeper/test/set-bidder-readback.test.mjs
  */
-import { test } from 'node:test';
+import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { getAddress } from 'viem';
-import { READ_TIMING } from '../readback.mjs';
 import { readBackAfterReceipt } from '../set-bidder.mjs';
 import { FakeChain } from './fake-chain.mjs';
+import { ownClock } from './own-clock.mjs';
 
-READ_TIMING.stepMs = 2;
-READ_TIMING.waitMs = 300;
+beforeEach((t) => { ownClock(t.mock); }); // the tool's own bound of 30 s, in waits that take no real time
 
 const V = getAddress('0x88d3b5f638fe0d331797c612a5496bd8f0491fd4');
 const OWNER = getAddress('0x8c23d05ea268a9c183ee033cf07cfec38d0f7902');

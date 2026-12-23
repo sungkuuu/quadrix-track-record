@@ -11,11 +11,11 @@
  *                     (OVER_RATE_LIMIT is the public endpoint's own answer)
  *   { http, body }    an HTTP status without one
  *   { hangUp: true }  the connection is closed without an answer
- *   { delayMs }       the request is answered, that much later
  * with `after: true` the request is carried out first and only its answer is
- * lost.
+ * lost. For an answer that comes late, turnAway moves the test's clock
+ * (own-clock.mjs) and returns null.
  *
- * As on a public chain, the chain's clock runs with the wall clock: a second
+ * As on a public chain, the chain's clock runs with Date.now(): a second
  * without a transaction adds a block one second later. Unlike there, a
  * transaction is mined at once, in a block of its own, one second after the
  * last: each one puts the chain up to a second further ahead.
@@ -157,8 +157,7 @@ export async function startNode(chain, { turnAway = () => null, clientVersion = 
         if (seconds >= 1) { chain.mine(() => {}, { dt: BigInt(seconds) }); lastBlockAt += seconds * 1000; }
         const q = readRequest(j);
         const away = turnAway(q);
-        if (away?.delayMs) await new Promise((r) => setTimeout(r, away.delayMs));
-        if (!away || away.delayMs) return say(200, JSON.stringify(await carryOut(q)));
+        if (!away) return say(200, JSON.stringify(await carryOut(q)));
         q.away = true;
         if (away.after) await carryOut(q);
         if (away.hangUp) return req.socket.destroy();
