@@ -264,15 +264,18 @@ commit step, so that day's line is not committed at all.
 
 ---
 
-## Index baskets — marking the basket vaults (prepared 2026-09-16, no vault deployed yet)
+## Index baskets — marking the basket vaults
 
-Each index (qX20, qREV, qDEFI) is to get a basket vault
-(`QuadrixBasketVault` v3.1) holding one mock per constituent; the keeper marks
-it daily from the index record (`keeper/basket-mark.mjs`, run from
-`paper-index.mjs`; `docs/paper-index.md`, "Basket marking"). Until a
-rulebook's `basket.vault` is set the leg prints what it would post and posts
-nothing. Once set, the same `KEEPER_PK` signs `setNav` and `setRefPrice` on
-the basket vault — add that to the list in failure mode 3.
+Each index (qX20, qREV, qDEFI, qAI, Barbell, Triens) has a basket vault on the
+GIWA Sepolia testnet (`QuadrixBasketVault`) holding one mock per constituent;
+the keeper marks it daily — the five paper indexes from the index record, qX20
+from its model book `keeper/state.json` (`keeper/basket-mark.mjs`, run from
+`paper-index.mjs`; `docs/paper-index.md`, "Basket marking"). While a
+rulebook's `basket.vault` is null the leg logs that chain writes are skipped
+and posts nothing. With it set, the same `KEEPER_PK` signs `setNav` and
+`setRefPrices` on the basket vault, and `setRefPrice` when a refused batch is
+retried asset by asset. The list in failure mode 3 does not name these
+basket-vault writes.
 
 ### During a rebalance: re-mark often, short auctions
 
@@ -942,16 +945,17 @@ vault, not as errors:
   and keeper, every fill sender in the plan's `sent` list and every bidder of
   our own fills. Any other address is external.
 
-## Sleeve indexes — Barbell and Triens (added 2026-09-22, not running)
+## Sleeve indexes — Barbell and Triens (added 2026-09-22, running since then)
 
-Two more paper indexes exist in this repository and **neither one runs**. Their
-steps in `.github/workflows/paper-index.yml` carry `if: false`, their rulebooks
-(`keeper/rulebooks/{barbell,triens}.json`) have `inception: null`, and there is
-no `trackrecord/record-{barbell,triens}.jsonl` yet. That is the intended state:
-the rulebooks they implement are drafts in the site repo, and a paper series
-may not start before an owner decision anchors its inception date.
+Two more paper indexes exist in this repository and **both have run in the
+daily job since 2026-09-22**. Their steps in `.github/workflows/paper-index.yml`
+are enabled, their rulebooks (`keeper/rulebooks/{barbell,triens}.json`) carry
+`inception.date` 2026-09-22, and their lines are in
+`trackrecord/record-{barbell,triens}.jsonl`. A paper series may not start
+before an owner decision anchors its inception date; theirs are
+`2026-09-22-barbell-paper-inception` and `2026-09-22-triens-paper-inception`.
 
-**What the operator may do today:** dry runs only.
+**Dry runs:**
 
 ```bash
 node keeper/paper-index.mjs --index barbell --dry-run
@@ -962,7 +966,9 @@ A dry run writes `keeper/dryrun/{state,record}-{index}.*` and touches nothing
 else. It does not de-duplicate by date, so running it twice in one day
 exercises the reconstitution branch and then the mark-to-market branch.
 
-**Turning one on, when the owner has decided (all four steps, in order):**
+**How a paper index is turned on, when the owner has decided (five steps, in
+order; written before the 2026-09-22 inceptions and kept as written, apart
+from step 4):**
 
 1. Write the inception decision document and anchor it (`anchor-decision`
    workflow), as for qREV on 2026-09-16.
@@ -974,8 +980,8 @@ exercises the reconstitution branch and then the mark-to-market branch.
    `trackrecord/anchors-{index}.jsonl`, `keeper/state-{index}.json`).
 4. Add the series to `scripts/verify.mjs`'s series table (one line beside the
    `qrev`/`qdefi` entries: records, anchors, `anchorPrefix: 'qxpi-<index>:'`,
-   `checkDecisions: false`). It is not there today on purpose — there is no
-   series to verify until an inception decision exists.
+   `checkDecisions: false`). Barbell, Triens and qAI have their entries
+   there.
 5. Run it once by hand with `--dry-run`, read the output, then let the schedule
    take it. Do **not** run the non-dry path twice in one day: the record is
    append-only and a day that already has a line is skipped, but the habit is
@@ -986,24 +992,24 @@ Keep both steps in the same job. Every step there signs with the same
 race that killed the 2026-09-18 run. A separate workflow would sit outside the
 group.
 
-## qAI — AI sector index (added 2026-09-22, NOT running)
+## qAI — AI sector index (added 2026-09-22, running since then)
 
-`keeper/rulebooks/qai.json` has `inception: null`, the qAI step in
-`.github/workflows/paper-index.yml` carries `if: false`, its files are
-commented out of that workflow's "Commit records" `git add` list, and there is
-no `trackrecord/record-qai.jsonl`. That is the intended state: the rulebook it
-implements (`quadrix/docs/methodology/qai.md`) is a draft and a paper series
-may not start before an owner decision anchors its inception date.
+`keeper/rulebooks/qai.json` carries `inception.date` 2026-09-22
+(`2026-09-22-qai-paper-inception`), the qAI step in
+`.github/workflows/paper-index.yml` is enabled, its files are in that
+workflow's "Commit records" `git add` list, and its lines are in
+`trackrecord/record-qai.jsonl`.
 
-**What the operator may do today:** dry runs only.
+**Dry runs:**
 
 ```bash
 node keeper/paper-index.mjs --index qai --dry-run   # 1st run: reconstitution
 node keeper/paper-index.mjs --index qai --dry-run   # 2nd run: mark-to-market
 ```
 
-**Turning it on** follows the same five steps as the sleeve indexes above,
-with three additions specific to this leg:
+**Turning it on** (written before the 2026-09-22 inception; kept as written,
+apart from one later note) follows the same five steps as the sleeve indexes
+above, with three additions specific to this leg:
 
 - Step 3 also means *uncommenting* the three qAI paths already written into
   the "Commit records" step (`trackrecord/record-qai.jsonl`,
@@ -1014,6 +1020,9 @@ with three additions specific to this leg:
   `docs/paper-index.md` under "qAI … open, found by running it". The bucket-table
   coverage question (§8/D6) is the one that can change membership. D5 (listing
   date) was closed on 2026-09-22 in favour of CoinMarketCap's `dateAdded`.
+  (Changed at the 2026-10-01 reconstitution: the age is counted from the
+  earlier of `dateAdded` and the CoinGecko proxy — decision
+  `2026-09-29-source-reconciliation`.)
 - The classification sources have **no fallback**. Watch the first scheduled
   run's `sources:` line; a run that cannot reach either source writes no
   record for that day, and a missing day is never backfilled.
@@ -1027,7 +1036,7 @@ with three additions specific to this leg:
 | `§12-1 WATCH: only N eligible name(s)` | fewer than 5 names cleared both sources and all three gates | nothing operational — the level is recorded as-is and the empty seats sit in cash. It is a signal for the owner: on that quarter the rule says the product would not be launched. |
 | `seats 7/10 filled … cash 0.00%` | normal for a thin category | expected. Empty seats do **not** by themselves create cash — the weights renormalise across the names that are there. Cash appears only when the caps leave weight with nowhere to go, or when nothing at all is eligible (then 100%). |
 | `cmcMcap=…=disagrees` on a member | the two sources' market caps differ by 2× or more | nothing operational. The gate is on CoinGecko, the house source; both numbers are in the record so the disagreement is auditable. It is an open rulebook item, not a rule the keeper applies. |
-| `age=…d(ath-atl-proxy)` on a member | CoinMarketCap had no `dateAdded` for that name, so the fallback proxy decided its age | check the name by hand before a reconstitution acts on it — the proxy is wrong for anything whose all-time high or low is recent. |
+| `age=…d(ath-atl-proxy)` on a member | the proxy decided its age. Since the 2026-10-01 reconstitution this means that the proxy's date is earlier than CoinMarketCap's `dateAdded`, or that CoinMarketCap has no `dateAdded` for that name (decision `2026-09-29-source-reconciliation`). Before that reconstitution it meant only that `dateAdded` was missing | check the name by hand before a reconstitution acts on it — where CoinMarketCap has no `dateAdded`, the proxy is wrong for anything whose all-time high or low is recent. |
 | a member's market cap jumps between the ledger line and the basket line | the ledger prints the CoinGecko *category* row, the basket prints whichever row won the daily price map | both are CoinGecko; the two endpoints are snapshotted at different moments. Only the basket line feeds the record. |
 
 ### What can go wrong in these two specifically
