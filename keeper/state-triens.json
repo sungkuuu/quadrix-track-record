@@ -1,6 +1,6 @@
 {
-  "updatedAt": "2026-12-25T06:29:11.580Z",
-  "level": 80.87876758890243,
+  "updatedAt": "2026-12-26T06:15:28.081Z",
+  "level": 80.4454168562606,
   "sleeves": {
     "monetary": {
       "units": {
@@ -9,8 +9,8 @@
     },
     "workingCapital": {
       "units": 46,
-      "unitValue": 1.010463215949464,
-      "lastAccrual": "2026-12-25",
+      "unitValue": 1.0105808368693627,
+      "lastAccrual": "2026-12-26",
       "proxy": "DTB3"
     },
     "quality": {
@@ -43,43 +43,43 @@
   ],
   "stalePrices": {
     "BTC": {
-      "price": 49714,
+      "price": 48970,
       "runs": 0
     },
     "HYPE": {
-      "price": 70.73,
+      "price": 69,
       "runs": 0
     },
     "TRX": {
-      "price": 0.285822,
+      "price": 0.286165,
       "runs": 0
     },
     "SKY": {
-      "price": 0.04400113,
+      "price": 0.04326227,
       "runs": 0
     },
     "CAKE": {
-      "price": 1.51,
+      "price": 1.5,
       "runs": 0
     },
     "UNI": {
-      "price": 4.5,
+      "price": 4.39,
       "runs": 0
     },
     "BNB": {
-      "price": 467.69,
+      "price": 461.72,
       "runs": 0
     },
     "RAY": {
-      "price": 1.35,
+      "price": 1.37,
       "runs": 0
     },
     "PENDLE": {
-      "price": 0.942492,
+      "price": 0.952278,
       "runs": 0
     },
     "AERO": {
-      "price": 0.409924,
+      "price": 0.412509,
       "runs": 0
     }
   }
