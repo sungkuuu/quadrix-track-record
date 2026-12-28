@@ -1091,9 +1091,76 @@
     "adopted": true,
     "note": "adopted from the chain by a later run: tx 0x523b51621ef23ff7e7ad63b490dfafa08a2b2906b141f01d20d2f11ff44323cc (block 44226621, from the RegistryChangeAnnounced log); sent through the owner contract 0xC387f483A4a38C58c746b476340Be7F52b69090A, executed by 0x8c23D05Ea268a9c183Ee033Cf07cFEc38d0f7902"
   },
-  "execute": null,
-  "firstPrices": [],
+  "execute": {
+    "txHash": "0x0d99284b49cbe11c0add81cd83652fdf46d6428362d716b92c51213314e4adfa",
+    "block": "45096698",
+    "at": "2026-12-28T07:10:14.000Z",
+    "assetCount": 21,
+    "order": [
+      "0xfe90560cf3eE5f85493dca38fB2bF56179F0a4FE",
+      "0xdBb6c0f79935a8dD3cfAc88B4F8586F563320aC2",
+      "0x1607e70cAC3FAc0B413d0948D2117b12b1F78212",
+      "0x5C0F15100649789902ddF31D6991e38E29256266",
+      "0x47420cD0A6e2bBA16DebbC6a126Bf8a7af9c174d",
+      "0x4037f0608746d8AfEFaD786e62a8b567DB1A067A",
+      "0xe7007EE036b22880eCe81b959DF1c8a5458b0A96",
+      "0xCeF31a0a4a630B8D850E328C44B8D18718FB0D12",
+      "0x643F0b8b6D3F1543D622ab265d23d2647f0CC02A",
+      "0xf0Abf814683dbe1CF8cF423450ADFDcf85b744BC",
+      "0x466AE80FA247Da24764C9Cae9A1F8fDc240960C4",
+      "0x6d70C5084f5bf3F0CD94aDb803b958c456fB2324",
+      "0x358B0f199008dE9a2A6005698BBbc6950E19d22A",
+      "0x93765eBdf4b75d1d945c0EfA656A8802170040b6",
+      "0xf150Bc6654Ec9DAFd64f44B21CF5eB74fDDd5154",
+      "0x579Cc91336eA92E06F30e725D303625836aDdC6A",
+      "0xb96D35FBbC9BffCBD157A8606dc6ef43B11E4049",
+      "0x3C725e370f8Ab6557eC21d9b94e6F95269f71674",
+      "0x1fA38B14335e3052B5C27D59D0C4b0597483a99D",
+      "0xB6Ea7403356Ec41526D52E9C9051725930278464",
+      "0x405138C328445c84B17530D87c37De856984A3A6"
+    ],
+    "signer": "0x8c23D05Ea268a9c183Ee033Cf07cFEc38d0f7902"
+  },
+  "firstPrices": [
+    {
+      "symbol": "LTC",
+      "address": "0x405138C328445c84B17530D87c37De856984A3A6",
+      "price": "4111000000",
+      "priceA": 41.11,
+      "priceB": 41.11836155370943,
+      "txHash": "0xcd2649e29892df90ef4bf4547d2625cc681841fa826f39bf51906bc91efa01ae",
+      "at": "2026-12-28T07:10:24.000Z"
+    }
+  ],
   "fills": [],
   "finalize": [],
-  "verify": null
+  "verify": null,
+  "sent": [
+    {
+      "what": "execute",
+      "call": "executeRegistryChange([0x405138C328445c84B17530D87c37De856984A3A6], [0x643F0b8b6D3F1543D622ab265d23d2647f0CC02A], 0x10a42c2851b383ad3e91c3f8637b0865cbcfabc9694c0ca16245e44c9832a350)",
+      "to": "0x2B5A56986c23E09b01353b348e0AED06Bb07E173",
+      "from": "0x8c23D05Ea268a9c183Ee033Cf07cFEc38d0f7902",
+      "hash": "0x0d99284b49cbe11c0add81cd83652fdf46d6428362d716b92c51213314e4adfa",
+      "sentAt": "2026-12-28T07:10:12.910Z",
+      "gasLimit": "240000",
+      "block": "45096698",
+      "status": "success",
+      "gasUsed": "112893",
+      "at": "2026-12-28T07:10:14.000Z"
+    },
+    {
+      "what": "first price LTC",
+      "call": "setRefPrice(0x405138C328445c84B17530D87c37De856984A3A6, 4111000000)",
+      "to": "0x2B5A56986c23E09b01353b348e0AED06Bb07E173",
+      "from": "0x8c23D05Ea268a9c183Ee033Cf07cFEc38d0f7902",
+      "hash": "0xcd2649e29892df90ef4bf4547d2625cc681841fa826f39bf51906bc91efa01ae",
+      "sentAt": "2026-12-28T07:10:23.901Z",
+      "gasLimit": "160000",
+      "block": "45096708",
+      "status": "success",
+      "gasUsed": "106557",
+      "at": "2026-12-28T07:10:24.000Z"
+    }
+  ]
 }
