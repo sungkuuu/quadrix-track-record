@@ -125,7 +125,7 @@ without trusting this repository.
 | `checklists/` | the vault design checklist and the robustness test checklist: the item IDs that vault pages and decision documents cite (working versions) |
 | `trackrecord/ots/*.ots` | OpenTimestamps proofs, one per record/decision hash (Bitcoin time proof) |
 | `scripts/ots-stamp.mjs` | stamps new hashes, upgrades pending proofs (runs daily in CI) |
-| `scripts/watchdog.mjs` | checks the published outputs for staleness, missing anchors and gas — the LIVE record, the qX20 marks, and the paper and leverage series (`scripts/watchdog-series.mjs`); scheduled every six hours in CI |
+| `scripts/watchdog.mjs` | checks the published outputs for staleness, missing anchors and gas — the LIVE record, the qX20 marks, and the paper and leverage series (`scripts/watchdog-series.mjs`) — and runs the verifier the site serves on the site's copy of the record (`scripts/watchdog-site.mjs`); scheduled every six hours in CI |
 | `docs/track-record-spec.md` | the rules the record is meant to follow; the status table at its top says which sections are implemented here |
 | `keeper/nav-marks.jsonl` | append-only ledger of every qX20 NAV mark posted since the keeper moved here on 2026-08-21; earlier marks exist only as on-chain events |
 | `keeper/update-nav.mjs` | the qX20 index keeper (scheduled every six hours in CI; see Timing) |
