@@ -21,15 +21,19 @@
  * V5 the sender cannot be read (no decision in the ledger, no decision
  *    transaction on chain): a failure, not a pass.
  * V6 --allow-rehearsal binds a first line that is not a dry-run line.
+ * V7 the recompute's report: exit code 0 of the verify-vol.mjs next to
+ *    verify.mjs is not a pass without the report that counts every line of the
+ *    record and says 0 failures.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { toHex } from 'viem';
 import { canonicalMinuteText, sha256, realizedFromWindow, buildRealizedLine } from '../vol-realized.mjs';
-import { readJsonl } from './vol-helpers.mjs';
-import { BARS, DECISION, E, H, honestRecord, copyRoot, exchangeServer, rpcServer, rpcTxsOf, verifyQvol, writeJsonl, keyed, rechain } from './qvol-inforce.mjs';
+import { readJsonl, tmpDir, REPO } from './vol-helpers.mjs';
+import { BARS, DECISION, E, H, VERIFY, honestRecord, copyRoot, exchangeServer, rpcServer, rpcTxsOf, verifyQvol, writeJsonl, keyed, rechain } from './qvol-inforce.mjs';
 
 const daySha = (minutes) => sha256(canonicalMinuteText(minutes));
 /** A day's bars with the open and the close of its 23:59 bar swapped (red team PoC 1 c): the day's close changes. */
@@ -318,4 +322,67 @@ test('V6 --allow-rehearsal binds every first line that is not a dry-run line: "s
   assert.ok(fails(v.out).some((s) => s.includes('inception decision is effective from 2099-02-02, so the first line is dated 2099-02-03, not 2099-02-02')), v.out);
   const d = await run(true);
   assert.ok(!fails(d.out).some((s) => s.includes('inception decision is effective from')), d.out);
+});
+
+/** verify.mjs --recompute-only on `tr`, the two files side by side in a folder of their own as a visitor keeps them, with `vol` as verify-vol.mjs. */
+function besideVol(vol, tr) {
+  const dir = tmpDir('vol-beside');
+  fs.copyFileSync(VERIFY, path.join(dir, 'verify.mjs'));
+  fs.writeFileSync(path.join(dir, 'verify-vol.mjs'), vol);
+  return verifyQvol(tr, ['--recompute-only'], { script: path.join(dir, 'verify.mjs') });
+}
+
+test('V7 the recompute\'s report: exit code 0 of verify-vol.mjs is no pass without its report — an empty script, one that prints other text, a report with another line count or none, and one with a failure or no failure count each fail, naming what is missing or wrong; another exit code fails whatever the report says; a copy cut off just before its last statement, which always ends with 0, fails a changed value as the whole script does; the right script passes, also with a line on stderr', async () => {
+  const x = await honestRecord(3, { anchor: false });
+  const VOL = path.join(REPO, 'scripts', 'verify-vol.mjs');
+  const right = fs.readFileSync(VOL, 'utf8');
+  const passes = /ok {4}3 line\(s\) recomputed by verify-vol\.mjs — value and variance within a relative 1e-9 \(largest 0\), windows, sources and dates continue; every rule is the rulebook JSON's/;
+  // the right script passes; so does one that also writes to stderr (the report is read from stdout alone)
+  for (const vol of [right, right.replace('\n', "\nconsole.error('} a line on stderr {');\n")]) {
+    const v = await besideVol(vol, x.tr);
+    assert.equal(v.code, 0, v.out);
+    assert.match(v.out, passes);
+  }
+
+  // scripts that exit 0. `says` prints the right script's own report with one thing changed; unchanged it passes
+  const report = JSON.parse(spawnSync(process.execPath, [VOL, '--dir', x.tr, '--line', 'realized', '--rulebook', x.rbFile], { encoding: 'utf8' }).stdout);
+  assert.deepEqual([report.report.realized.lines, report.failures], [3, 0]);
+  const says = (edit) => {
+    const r = structuredClone(report);
+    edit(r);
+    return `console.log(${JSON.stringify(JSON.stringify(r, null, 1))});\n`;
+  };
+  let v = await besideVol(says(() => {}), x.tr);
+  assert.equal(v.code, 0, v.out);
+  assert.match(v.out, passes);
+  const none = 'nothing shows that a line was recomputed; is the file empty or cut off?';
+  for (const [vol, why] of [
+    ['', `printed no report that can be read (it printed nothing) — ${none}`],
+    ["console.log('<!doctype html>');\n", `printed no report that can be read (it printed <!doctype html>) — ${none}`],
+    [says((r) => (r.report.realized.lines = 2)), 'its report counts 2 — the record has 3 line(s)'],
+    [says((r) => (r.report.realized = 'not started')), 'its report counts no lines (realized: "not started") — the record has 3 line(s)'],
+    [says((r) => (r.failures = 1)), 'its report says failures: 1 — it must say 0'],
+    [says((r) => delete r.failures), 'its report says failures: nothing — it must say 0'],
+  ]) {
+    v = await besideVol(vol, x.tr);
+    assert.equal(v.code, 1, `${why}\n${v.out}`);
+    assert.deepEqual(fails(v.out), [`FAIL  QVOL #0 2099-02-02: verify-vol.mjs exited 0 but ${why}`]);
+    assert.doesNotMatch(v.out, /recomputed by verify-vol\.mjs|VERIFIED/);
+  }
+
+  // another exit code fails whatever the report says
+  v = await besideVol(`${says(() => {})}process.exit(3);\n`, x.tr);
+  assert.equal(v.code, 1, v.out);
+  assert.match(fails(v.out)[0], /^FAIL {2}QVOL #0 2099-02-02: verify-vol\.mjs exited 3: /);
+
+  // a copy cut off just before its last statement, process.exit(…), always ends with 0: on a record with a changed value it fails as the whole script does
+  const cut = right.slice(0, right.lastIndexOf('process.exit('));
+  assert.equal((await besideVol(cut, x.tr)).code, 0);
+  const y = copyRoot(x);
+  writeJsonl(y.rec, rechain(x.lines.map((l) => (l.seq === 2 ? { ...l, value: l.value * 1.5 } : l))));
+  for (const vol of [right, cut]) {
+    v = await besideVol(vol, y.tr);
+    assert.equal(v.code, 1, v.out);
+    assert.deepEqual(fails(v.out), [`FAIL  QVOL #0 2099-02-02: verify-vol.mjs: qvol seq 2: value ${x.lines[2].value * 1.5} vs recomputed ${x.lines[2].value}`]);
+  }
 });

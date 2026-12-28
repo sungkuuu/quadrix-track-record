@@ -60,7 +60,9 @@
  * imports nothing from keeper/. It runs here as a child process on a copy of
  * the record, with the rulebook JSON (keeper/rulebooks/qvol.json, mirrored as
  * rulebook-qvol.json) as --rulebook, so this file does not repeat that
- * arithmetic: keep scripts/verify-vol.mjs next to this file. Checked here: the
+ * arithmetic: keep scripts/verify-vol.mjs next to this file. Its exit code 0
+ * is not enough (an empty copy ends with 0, and a cut-off one can): the report
+ * it prints must count every line and say 0 failures. Checked here: the
  * first line names the anchored inception decision `<date>-qvol-inception`
  * whose text contains the rulebook JSON's sha256 and which is effective on
  * the day BEFORE the first line (the decision is anchored on its effective day;
@@ -917,13 +919,21 @@ async function verifyVol(f, records) {
       }
       const r = spawnSync(process.execPath, argv, { encoding: 'utf8', env: { PATH: process.env.PATH ?? '' } });
       const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;
+      const tail = out.trim().split('\n').slice(-3).join(' | ');
+      // the report is the JSON on stdout (a line on stderr is not part of it); without it exit code 0 says nothing
       let rep = null;
-      try { rep = JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1)); } catch { rep = null; }
-      if (r.status !== 0) {
+      try { rep = JSON.parse(r.stdout.slice(r.stdout.indexOf('{'), r.stdout.lastIndexOf('}') + 1)); } catch { rep = null; }
+      const counted = rep?.report?.realized?.lines;
+      let why = null;
+      if (r.status !== 0) why = `exited ${r.status}: ${tail}`;
+      else if (!rep) why = `exited 0 but printed no report that can be read (it printed ${tail || 'nothing'}) — nothing shows that a line was recomputed; is the file empty or cut off?`;
+      else if (counted !== records.length) why = `exited 0 but its report counts ${counted ?? `no lines (realized: ${JSON.stringify(rep.report?.realized)})`} — the record has ${records.length} line(s)`;
+      else if (rep.failures !== 0) why = `exited 0 but its report says failures: ${rep.failures ?? 'nothing'} — it must say 0`;
+      if (why) {
         const lines = out.split('\n').filter((l) => l.startsWith('FAIL ')).slice(0, 20);
         for (const l of lines) bad(g, `verify-vol.mjs: ${l.slice(5)}`);
-        if (!lines.length) bad(g, `verify-vol.mjs exited ${r.status}: ${out.trim().split('\n').slice(-3).join(' | ')}`);
-      } else ok(`${rep?.report?.realized?.lines ?? records.length} line(s) recomputed by verify-vol.mjs — value and variance within a relative 1e-9 (largest ${rep?.maxRelativeDiff ?? '?'}), windows, sources and dates continue${rbBytes ? '; every rule is the rulebook JSON\'s' : ''}`);
+        if (!lines.length) bad(g, `verify-vol.mjs ${why}`);
+      } else ok(`${counted} line(s) recomputed by verify-vol.mjs — value and variance within a relative 1e-9 (largest ${rep.maxRelativeDiff}), windows, sources and dates continue${rbBytes ? '; every rule is the rulebook JSON\'s' : ''}`);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

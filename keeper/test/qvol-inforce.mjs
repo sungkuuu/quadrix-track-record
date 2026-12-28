@@ -325,11 +325,11 @@ globalThis.fetch = (url, init) => {
 `;
 export const OFFLINE = 'data:text/javascript,' + encodeURIComponent(REDIRECT);
 
-/** scripts/verify.mjs --dir <dir> --series qvol <args> as a child that does not block this process (local servers answer meanwhile). */
-export function verifyQvol(dir, args = [], { exchange = null } = {}) {
+/** scripts/verify.mjs (or the copy `script`) --dir <dir> --series qvol <args> as a child that does not block this process (local servers answer meanwhile). */
+export function verifyQvol(dir, args = [], { exchange = null, script = VERIFY } = {}) {
   return new Promise((resolve) => {
     const env = { PATH: process.env.PATH ?? '', ...(exchange ? { QVOL_TEST_EXCHANGE: exchange } : {}) };
-    const c = spawn(process.execPath, ['--import', OFFLINE, VERIFY, '--dir', dir, '--series', 'qvol', ...args], { env });
+    const c = spawn(process.execPath, ['--import', OFFLINE, script, '--dir', dir, '--series', 'qvol', ...args], { env });
     let out = '';
     c.stdout.on('data', (d) => (out += d));
     c.stderr.on('data', (d) => (out += d));
