@@ -70,8 +70,22 @@ const LEGACY_EXCLUDE_UNTIL = '2026-09-30';
 // XAUT (Tether Gold) is a gold-pegged token, the category PAXG already sits in.
 // Decision 2026-09-28-qx20-xaut-exclusion (owner): excluded from the first run of
 // 2026-10, the same run that lifts the nine legacy tickers.
+// Eight names of categories the list already has, inside one of the two windows
+// fetchMarkets() reads on 2026-12-28: EURSAFO and USDY (tokenised RWA/
+// money-market shares), U, OUSD and USDGO (stablecoins), RETH (staking
+// derivative), JLP (LP token), WBNB (wrapped). Decision
+// 2026-12-29-qx20-eight-exclusions: excluded from the first run of 2027-01, the
+// monthly reconstitution.
 const EXCLUDE_FROM = [
   { symbol: 'XAUT', from: '2026-10-01' },
+  { symbol: 'EURSAFO', from: '2027-01-01' },
+  { symbol: 'USDY', from: '2027-01-01' },
+  { symbol: 'U', from: '2027-01-01' },
+  { symbol: 'OUSD', from: '2027-01-01' },
+  { symbol: 'USDGO', from: '2027-01-01' },
+  { symbol: 'RETH', from: '2027-01-01' },
+  { symbol: 'JLP', from: '2027-01-01' },
+  { symbol: 'WBNB', from: '2027-01-01' },
 ];
 const isExcluded = (symbol, dateStr = new Date().toISOString().slice(0, 10)) =>
   EXCLUDE.has(symbol) ||

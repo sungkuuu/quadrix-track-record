@@ -774,8 +774,24 @@ const QX20_LEGACY_EXCLUDE_UNTIL = '2026-09-30';
 // Triens each take qX20 §3's categories in full, and PAXG is already here. None
 // of them can draw XAUT from its sources today (qREV/Triens: not in the protocol
 // map; qDEFI: not in CoinGecko's DeFi category; qAI: not in its AI categories).
+// EURSAFO · USDY (tokenised RWA/money-market shares), U · OUSD · USDGO
+// (stablecoins), RETH (staking derivative), JLP (LP token) and WBNB (wrapped):
+// decision 2026-12-29-qx20-eight-exclusions, from the first run of 2027-01.
+// On 2026-12-28 none of the eight is in the protocol map or in the top 500 of
+// the two AI categories. EURSAFO, JLP and another OUSD (Origin Dollar, rank
+// 276, itself a stablecoin) are in the DeFi category's top 500: JLP is already
+// in QDEFI_EXTRA_EXCLUDE; EURSAFO has no DefiLlama match there and is under the
+// volume and age floors; Origin Dollar is under the market-cap and volume floors.
 const QX20_EXCLUDE_FROM = [
   { symbol: 'XAUT', from: '2026-10-01' },
+  { symbol: 'EURSAFO', from: '2027-01-01' },
+  { symbol: 'USDY', from: '2027-01-01' },
+  { symbol: 'U', from: '2027-01-01' },
+  { symbol: 'OUSD', from: '2027-01-01' },
+  { symbol: 'USDGO', from: '2027-01-01' },
+  { symbol: 'RETH', from: '2027-01-01' },
+  { symbol: 'JLP', from: '2027-01-01' },
+  { symbol: 'WBNB', from: '2027-01-01' },
 ];
 const QX20_EXCLUDE = {
   has: (symbol) => {

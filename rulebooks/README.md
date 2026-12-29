@@ -26,7 +26,7 @@ pins these files (see "Pinned versions" below).
 
 | File | Product | Status |
 | --- | --- | --- |
-| [`qx20.md`](qx20.md) | qX20 — Top-20 Index | Live record. NAV published since 2026-07-21 to the NAV-tracker vault on GIWA Sepolia by `keeper/update-nav.mjs`. No inception decision; later decisions `2026-09-23-qx20-exclusion-list`, `2026-09-28-qx20-toncoin-ticker-note`, `2026-09-28-qx20-xaut-exclusion`. |
+| [`qx20.md`](qx20.md) | qX20 — Top-20 Index | Live record. NAV published since 2026-07-21 to the NAV-tracker vault on GIWA Sepolia by `keeper/update-nav.mjs`. No inception decision; later decisions `2026-09-23-qx20-exclusion-list`, `2026-09-28-qx20-toncoin-ticker-note`, `2026-09-28-qx20-xaut-exclusion`, `2026-12-29-qx20-eight-exclusions`. |
 | [`qdefi.md`](qdefi.md) | qDEFI — DeFi Index | Paper index since 2026-09-16 (`2026-09-16-qdefi-paper-inception`). Candidate vault. |
 | [`value-capture.md`](value-capture.md) | qREV — Revenue Index | Paper index since 2026-09-16 (`2026-09-16-qrev-paper-inception`; later decisions `2026-09-21-qrev-fifteen-names`, `2026-09-28-qrev-d24-thresholds`, `2026-09-29-source-reconciliation`). Candidate vault. |
 | [`qai.md`](qai.md) | qAI — AI Index | Paper index since 2026-09-22 (`2026-09-22-qai-paper-inception`; chain-token rule amended from the 2026-10-01 reconstitution, `2026-09-22-qai-chain-rule-amendment`; listing-age source, `2026-09-29-source-reconciliation`). Candidate vault. |
@@ -85,7 +85,8 @@ The seven files above are pinned by sha256 in an anchored decision document,
 "Rulebooks published — canonical location and pinned versions"
 (`../trackrecord/decisions/`, id ending `-rulebooks-published`). From that decision
 on, every rulebook hash pinned by a decision refers to a file in this folder, at a
-commit of this repository.
+commit of this repository. `qx20.md` was changed after it, by
+`2026-12-29-qx20-eight-exclusions`, which pins the version that carries the change.
 
 Ten earlier decisions pinned twelve earlier rulebook versions by commit and sha256
 (for example `2026-09-16-qdefi-paper-inception` pins `qdefi.md` at `ba58017`).
