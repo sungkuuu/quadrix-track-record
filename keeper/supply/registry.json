@@ -42,18 +42,55 @@
   "AERO": {
     "census_status": "not_applicable",
     "chain": "base",
-    "coingecko_id": "aerodrome-finance",
+    "coingecko_id": "aero",
     "coingecko_market_data_snapshot": {
       "circulating_supply": 988729344.8809525,
       "max_supply": null,
       "total_supply": 1978450301.483024
     },
-    "contract_address": "0x940181a94a35a4569e4529a3cdfb74e38fd98631",
+    "composite": {
+      "conversion_rate": 1,
+      "converter_addresses": [
+        {
+          "address": "0x22a2f7340a3fb4c7c389d91ee954766b12476721",
+          "label": "AerodromeMigration (old AERO to new AERO, 1:1; received 2,010,000,000 new AERO at deployment, drawn down per conversion)",
+          "source_url": "https://basescan.org/address/0x22a2f7340a3fb4c7c389d91ee954766b12476721"
+        },
+        {
+          "address": "0x6dae95fe833f190640db1176f8c8a2e50c6a66c0",
+          "label": "VelodromeMigrationEntrypoint (VELO to new AERO, 1:0.044; received 117,000,000 new AERO at deployment, drawn down per conversion)",
+          "source_url": "https://basescan.org/address/0x6dae95fe833f190640db1176f8c8a2e50c6a66c0"
+        }
+      ],
+      "description": "AERO is measured across the 2026-10-22 move to a new contract, so that the 1:1 exchange of old AERO for new AERO does not register as issuance. composite_total = (new AERO totalSupply() - new AERO held by the two migration contracts) + 1 * (old AERO totalSupply() - old AERO retired). The new AERO held by the migration contracts was minted before anyone converted and is protocol-controlled; it counts from the moment it leaves them. Retired old AERO is the balance locked in veNFT 132032 of the old vote-escrow contract, which AerodromeMigration owns and which is marked permanent, plus any old AERO held by the migration contracts (0 at every point read); the old contract does not burn, so its totalSupply() alone would count converted tokens twice. New AERO that VELO holders received counts as issuance: VELO was a separate asset until the move and is not in the value of a year earlier. Points up to 2026-10-11 are the old contract's totalSupply(), unchanged in definition.",
+      "retired_source_lock": {
+        "escrow_address": "0xebf418fe2512e7e6bd9b87a8f0f294acdc67e6b4",
+        "owner": "0x22a2f7340a3fb4c7c389d91ee954766b12476721",
+        "source_url": "https://basescan.org/address/0xebf418fe2512e7e6bd9b87a8f0f294acdc67e6b4",
+        "token_id": 132032
+      },
+      "source_token": {
+        "address": "0x940181a94a35a4569e4529a3cdfb74e38fd98631",
+        "decimals": 18,
+        "symbol": "AERO (until 2026-10-22)"
+      },
+      "sources": [
+        "https://aero.xyz/aero-upgrade/ (old AERO 1:1, VELO 1:0.044)",
+        "https://app.aero.xyz/docs/security/ (contract addresses)"
+      ],
+      "unit_token": {
+        "address": "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee",
+        "decimals": 18,
+        "symbol": "AERO"
+      }
+    },
+    "contract_address": "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee",
     "decimals": 18,
     "excluded_addresses": [],
     "group": "A",
-    "notes": "Empirically confirmed via archive eth_call (mainnet.base.org): totalSupply() 1,074,039,674 at the 2024-06-02 block vs 1,978,450,301 now (+84.2%). Aerodrome emits AERO to veAERO/gauge voters weekly; no fixed cap.",
-    "supply_model": "mint",
+    "market_data_fallback": false,
+    "notes": "REDEFINED by the decision 2026-12-30-primary-source-inputs: AERO is a `composite` supply model (see `composite`) because the token moved to a new contract on 2026-10-22. `market_data_fallback: false`: market-data circulating supply is not comparable across the move (both sources read below their value of a year earlier while the supply on chain grew), so a reconstitution without a weekly point within 10 days stops instead of reading them. Weekly points are archive eth_call reads at the first Base block at or after Sunday 00:00 UTC. The market-data snapshot is of 2026-09-15 and describes the old listing. Previous note: Empirically confirmed via archive eth_call (mainnet.base.org): totalSupply() 1,074,039,674 at the 2024-06-02 block vs 1,978,450,301 now (+84.2%). Aerodrome emits AERO to veAERO/gauge voters weekly; no fixed cap.",
+    "supply_model": "composite",
     "symbol": "AERO"
   },
   "ASTER": {
@@ -211,7 +248,7 @@
       }
     ],
     "group": "A",
-    "notes": "No free BSC archive RPC was found in this session (blockpi 521, meowrpc 'eth_call is not supported', bsc-dataseed/1rpc 'missing trie node' / 'header not found', publicnode requires a paid archive token) -- see README for the exact errors. Classification is by documented tokenomics (PancakeSwap v3 'Tokenomics 3.0', Feb 2024: fixed weekly emission schedule with a 400,000,000 cap and ongoing burns) rather than by direct on-chain measurement. Current-only. CORRECTION (live balance check, 2026-09-15): raw totalSupply() on BSC (bsc-dataseed.binance.org) reads 5,328,111,959.75 CAKE -- ~16x CoinGecko's stated total_supply (331,093,394) -- because PancakeSwap burns CAKE by transferring to the dead-burn address rather than calling a supply-decrementing burn(); the dead address alone holds 4,991,087,156.72 CAKE (93.7% of raw totalSupply()). total - dead = 337,024,803, which reconciles with CoinGecko's total_supply (331,093,394, ~1.8% apart, plausible from burn-address inflows since CoinGecko's snapshot). This exclusion is applied only to the CURRENT snapshot (no BSC archive RPC for history, see README).",
+    "notes": "No free BSC archive RPC was found in this session (blockpi 521, meowrpc 'eth_call is not supported', bsc-dataseed/1rpc 'missing trie node' / 'header not found', publicnode requires a paid archive token) -- see README for the exact errors. Classification is by documented tokenomics (PancakeSwap v3 'Tokenomics 3.0', Feb 2024: fixed weekly emission schedule with a 400,000,000 cap and ongoing burns) rather than by direct on-chain measurement. Current-only. CORRECTION (live balance check, 2026-09-15): raw totalSupply() on BSC (bsc-dataseed.binance.org) reads 5,328,111,959.75 CAKE -- ~16x CoinGecko's stated total_supply (331,093,394) -- because PancakeSwap burns CAKE by transferring to the dead-burn address rather than calling a supply-decrementing burn(); the dead address alone holds 4,991,087,156.72 CAKE (93.7% of raw totalSupply()). total - dead = 337,024,803, which reconciles with CoinGecko's total_supply (331,093,394, ~1.8% apart, plausible from burn-address inflows since CoinGecko's snapshot). This exclusion is applied only to the CURRENT snapshot (no BSC archive RPC for history, see README). UPDATE 2026-12-28 (decision 2026-12-30-primary-source-inputs): public BSC nodes that serve past state were found (bsc-mainnet.public.blastapi.io, bsc.api.pocket.network, bnb.api.onfinality.io), so the weekly series starts at 2025-12-28: totalSupply() less the dead address, at the first block at or after Sunday 00:00 UTC. The definition is unchanged; the sentences above on 'current-only' describe 2026-09-15.",
     "supply_model": "mint",
     "symbol": "CAKE"
   },
@@ -1180,7 +1217,7 @@
     "symbol": "SHADOW"
   },
   "SKY": {
-    "census_status": "not_applicable",
+    "census_status": "complete",
     "chain": "ethereum",
     "coingecko_id": "sky",
     "coingecko_market_data_snapshot": {
@@ -1188,12 +1225,49 @@
       "max_supply": 23462665147.3,
       "total_supply": 23459804203.60596
     },
+    "composite": {
+      "conversion_rate": 24000,
+      "converter_addresses": [
+        {
+          "address": "0xBDcFCA946b6CDd965f99a839e4435Bcdc1bc470B",
+          "label": "Sky: MKR to SKY Converter V1 (deprecated May-2025; minted SKY on demand, held no reserve)",
+          "source_url": "https://etherscan.io/address/0xBDcFCA946b6CDd965f99a839e4435Bcdc1bc470B"
+        },
+        {
+          "address": "0xA1Ea1bA18E88C381C724a75F23a130420C403f9a",
+          "label": "Sky: MKR to SKY Converter V2 (live since May-2025; SKY pre-minted and deposited in a lump sum, drawn down per conversion)",
+          "source_url": "https://etherscan.io/address/0xA1Ea1bA18E88C381C724a75F23a130420C403f9a"
+        }
+      ],
+      "description": "SKY is measured in SKY-equivalent units so the 1:24000 MKR->SKY migration (a one-way unit conversion) does not itself register as issuance. composite_total = (SKY.totalSupply() - SKY held by the MKR->SKY converter contracts) + rate * (MKR.totalSupply() - MKR held by the converter contracts). MKR held by the converters is empirically ~0 (the converter BURNS incoming MKR via mkr.burn(), confirmed by the sky-ecosystem/sky GitHub README ('receives Mkr, burns it and sends the equivalent amount in Sky') and by a live balanceOf check: Converter V2 held 0.1366 MKR and Converter V1 held 0 MKR on 2026-09-15, both dust). Subtracting the SKY held BY the converters is necessary because of an empirical finding: Converter V2 (deployed May 2025) does NOT mint SKY on demand -- Sky's own docs state 'the full SKY token balance needed to convert all outstanding MKR is pre-minted and deposited into Converter V2' in one lump sum. That pre-minted reserve sits in SKY.totalSupply() from the moment it is minted, long before individual holders actually convert, so naively computing SKY.totalSupply() + rate*MKR.totalSupply() DOUBLE-COUNTS every MKR holder who has not yet converted (once as SKY sitting unclaimed in the converter, again as the MKR-equivalent credit). Measured 2026-09-15: at the 2025-06-01 checkpoint the naive formula gives 41.2B vs the corrected 23.88B (a 72% overstatement); by 2026-09-13 naive gives 25.5B vs corrected 23.43B (+8.9%). The corrected series is smooth (Sky Farms emission and Smart Burn Engine burns visible as gradual moves, not a step function at the V2 launch date). Converter V1 (0xBDcFCA946b6CDd965f99a839e4435Bcdc1bc470B, used Sep-2024 to May-2025) DID mint on demand (no pre-fund) -- its SKY balance was 0 at every checkpoint tested, so the correction is a no-op for the V1 era and only matters from May-2025 onward.",
+      "source_token": {
+        "address": "0x9f8F72aA9304c8B593d555F12eF6589cC3A579A2",
+        "decimals": 18,
+        "symbol": "MKR"
+      },
+      "sources": [
+        "https://github.com/makerdao/sky (README: mkrToSky 'receives Mkr, burns it and sends the equivalent amount in Sky')",
+        "https://developers.skyeco.com/guides/sky/token-governance-upgrade/codebase-change-analysis/ ('The Converter V2 contract no longer has permission to mint new SKY tokens. Instead, the full SKY token balance needed to convert all outstanding MKR is pre-minted and deposited into Converter V2.')",
+        "https://developers.skyeco.com/guides/sky/token-governance-upgrade/key-info/ (1 MKR = 24,000 SKY conversion rate)"
+      ],
+      "unit_token": {
+        "address": "0x56072C95FAA701256059aa122697B133aDEd9279",
+        "decimals": 18,
+        "symbol": "SKY"
+      }
+    },
     "contract_address": "0x56072c95faa701256059aa122697b133aded9279",
     "decimals": 18,
-    "excluded_addresses": [],
+    "excluded_addresses": [
+      {
+        "address": "0xBE8E3e3618f7474F8cB1d074A26afFef007E98FB",
+        "label": "Sky: MCD Pause Proxy (governance-execution contract; accumulates SKY between Monthly Settlement Cycle burn spells -- e.g. Aug-2026 executive spell burned SKY held at this address)",
+        "source_url": "https://etherscan.io/address/0xbe8e3e3618f7474f8cb1d074a26affef007e98fb"
+      }
+    ],
     "group": "A",
-    "notes": "Empirically volatile via archive eth_call (eth.drpc.org): totalSupply() not yet deployed at 2024-06-02 (MKR->SKY rebrand happened later in 2024); 1,666,504,001 at 2024-12-01; 26,954,455,323 at 2025-06-01; 23,459,804,204 now. Sky Farms mint new SKY as staking rewards while the Smart Burn Engine burns SKY bought with protocol surplus -- net mint model with a large burn offset, consistent with the brief's own 'mint' example.",
-    "supply_model": "mint",
+    "notes": "REDEFINED 2026-09-15: SKY is now a `composite` supply model (see `composite` block) rather than raw `mint`, because SKY.totalSupply() alone conflates real issuance (Sky Farms emission, Smart Burn Engine burns) with a pure unit-conversion artifact from the MKR->SKY migration (1 MKR = 24,000 SKY). Previous note is preserved for context: totalSupply() not yet deployed at 2024-06-02; 1,666,504,001 at 2024-12-01 (raw); 26,954,455,323 at 2025-06-01 (raw, right after the V2 lump pre-mint); 23,459,804,204 now (raw). Corrected composite series (SKY-equivalent units, see `composite.description` for the double-count bug found and fixed): ~23.62B at 2024-12-01, ~23.88B at 2025-06-01 (peak), ~23.46B at 2025-12-01, ~23.43B at 2026-09-13 -- i.e. a slow net decline since mid-2025, consistent with Smart Burn Engine burns exceeding Farms emission plus ordinary MKR burn (MKR.totalSupply() itself has fallen from ~977,631 at the 2024 rebrand to ~85,280 now, almost all via conversion, some via burn.). MCD Pause Proxy (the governance-execution contract) holds a live SKY balance (33,496,059.68 on 2026-09-15) that is periodically burned via 'Monthly Settlement Cycle' executive spells (per an Aug-2026 Sky governance proposal) -- excluded as protocol-controlled treasury.",
+    "supply_model": "composite",
     "symbol": "SKY"
   },
   "SLVR": {

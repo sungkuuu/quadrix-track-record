@@ -16,13 +16,27 @@
  *
  * Pure functions; keeper/source-reconciliation.test.mjs drives them.
  */
+import fs from 'node:fs';
 
 const DAY_MS = 86_400_000;
 
-/** Days from a name's earlier ath/atl date to `dateStr` — the proxy every leg
+/** The closed table of listings replaced by a new one because the same token
+ *  moved to a new contract (changed by a decision document only). */
+const SUCCESSIONS = JSON.parse(fs.readFileSync(new URL('./rulebooks/listing-successions.json', import.meta.url), 'utf8')).successions;
+export const listingSuccession = (coin) => SUCCESSIONS.find((s) => s.coingeckoId === coin?.id);
+
+/** The dates the proxy reads: ath, atl and, for a name in the table, the date
+ *  of its previous listing. */
+const proxyTimes = (coin) =>
+  [coin?.athDate, coin?.atlDate, listingSuccession(coin)?.predecessorDate]
+    .filter(Boolean)
+    .map((d) => Date.parse(d))
+    .filter(Number.isFinite);
+
+/** Days from a name's earliest proxy date to `dateStr` — the proxy every leg
  *  used before this rule (and qREV/qDEFI still use). */
 export function proxyAgeDays(coin, dateStr) {
-  const times = [coin?.athDate, coin?.atlDate].filter(Boolean).map((d) => Date.parse(d)).filter(Number.isFinite);
+  const times = proxyTimes(coin);
   if (!times.length) return null;
   return (Date.parse(dateStr + 'T00:00:00Z') - Math.min(...times)) / DAY_MS;
 }
@@ -37,9 +51,8 @@ export function reconciledListingAge(coin, cmcRow, dateStr, disagreementDays = 9
   const useCmc = ageProxy == null || (ageCmc != null && ageCmc >= ageProxy);
   const out = useCmc ? { days: ageCmc, source: 'cmc-date-added' } : { days: ageProxy, source: 'ath-atl-proxy' };
   if (ageCmc != null && ageProxy != null && Math.abs(ageCmc - ageProxy) > disagreementDays) {
-    const times = [coin.athDate, coin.atlDate].filter(Boolean).map((d) => Date.parse(d)).filter(Number.isFinite);
     out.listingDateCmc = cmcDate;
-    out.listingDateGecko = new Date(Math.min(...times)).toISOString().slice(0, 10);
+    out.listingDateGecko = new Date(Math.min(...proxyTimes(coin))).toISOString().slice(0, 10);
     out.listingDisagreement = true;
   }
   return out;

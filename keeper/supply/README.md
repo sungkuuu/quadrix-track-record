@@ -2,11 +2,12 @@
 
 On-chain measurement of circulating token supply for the qREV (Revenue Index)
 universe, at weekly checkpoints (every Sunday 00:00 UTC, 2023-01-01 to
-2026-09-13, 194 points) wherever the chain allows historical `eth_call`, plus
-a current snapshot for every symbol including chains with no free archive
-access. Built so "new issuance over the trailing 12 months" can be computed
-without CoinMarketCap. All figures in this document were measured on
-2026-09-15; re-run the scripts for a fresh read.
+2026-09-13, 194 points; twelve names continued to 2026-12-27, up to 209 points;
+CAKE from 2025-12-28, 53 points) wherever the chain allows historical
+`eth_call`, plus a current snapshot of 2026-09-15 for every symbol including
+chains with no free archive access. Built so "new issuance over the trailing 12
+months" can be computed without CoinMarketCap. Figures in this document were
+measured on 2026-09-15 unless a later date is given.
 
 No promises, no marketing framing below -- this is a measurement log,
 including the places the measurement is incomplete or disagrees with
@@ -34,7 +35,7 @@ as a voluntary lock (Group A only; `--` = neither applies):
 | Symbol | Excluded (protocol-controlled) | Deliberately included (voluntary lock) |
 |---|---|---|
 | AAVE | Aave Ecosystem Reserve | -- |
-| AERO | -- | veAERO (ve(3,3) vote-escrow) |
+| AERO | the two migration contracts' new AERO; retired old AERO (since 2026-10-22, see "AERO" below) | veAERO, now sAERO (vote-escrow) |
 | CAKE | dead-burn address | -- |
 | CRV | -- | vote-escrow (veCRV) |
 | CVX | -- | vlCVX |
@@ -87,8 +88,9 @@ address. `census_status: "incomplete"` flags exactly this. Do not read
 `circulating` for an incomplete premint token as more accurate than
 CoinGecko's own circulating_supply.
 
-**Where the token is `mint`** (emission-based, no fixed cap, e.g. AERO, CRV,
-PENDLE, VELO, CVX, GMX, SYRUP, SKY, VVV), `circulating` is likewise set equal
+**Where the token is `mint`** (emission-based, no fixed cap, e.g. CRV,
+PENDLE, VELO, CVX, GMX, SYRUP, VVV, and AERO until its move), `circulating` is
+likewise set equal
 to `total` unless a burn-sink was found. This is the single biggest source of
 disagreement with CoinGecko in the table below: several of these protocols
 let holders lock tokens into a vote-escrow contract (veAERO, vlCVX, vePENDLE,
@@ -120,8 +122,11 @@ were classified from each project's own published tokenomics rather than a
 historical archive call, since none of the free non-EVM APIs used here expose
 historical supply. This is noted per-entry in `registry.json`.
 
-**SKY is the one exception**, reclassified 2026-09-15 from `mint` to a new
-`composite` model -- see the next section.
+**SKY and AERO are the exceptions**, reclassified from `mint` to a
+`composite` model (SKY 2026-09-15, AERO 2026-12-30) -- see the next two sections.
+Until decision `2026-12-30-primary-source-inputs` this repository's `registry.json`
+and `supply-weekly.json` still carried SKY as `mint`, at its plain
+`totalSupply()`; the entry and the whole series were replaced then.
 
 ## SKY: a composite supply model (owner decision 2026-09-15)
 
@@ -206,6 +211,80 @@ circulating_supply (23,426,517,315)**, well inside the 10% band, hence
 `composite` block in `registry.json`'s SKY entry (`build_registry.py` passes
 that block through from `cache/manual_overlay.json` verbatim).
 
+## AERO: measured across its move to a new contract (decision 2026-12-30-primary-source-inputs)
+
+On 2026-10-22 AERO moved to a new contract. One old AERO becomes one new AERO,
+one VELO becomes 0.044 new AERO, with no deadline. The new contract minted
+2,010,000,000 AERO for AERO holders and 117,000,000 for VELO holders into two
+migration contracts before anyone converted, and the old contract does not burn
+what it takes in, so neither `totalSupply()` alone, nor their sum, is the
+supply. From the 2026-10-18 point on:
+
+```
+composite_total = (new AERO.totalSupply() - new AERO held by the two migration contracts)
+                + 1 * (old AERO.totalSupply() - old AERO retired)
+```
+
+- **New AERO**: `0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee`; **old AERO**:
+  `0x940181a94a35a4569e4529a3cdfb74e38fd98631` (Base).
+- **Migration contracts**: `0x22a2f7340a3fb4c7c389d91ee954766b12476721` (from
+  AERO), `0x6dae95fe833f190640db1176f8c8a2e50c6a66c0` (from VELO). Their new AERO
+  is protocol-controlled and counts as issued when it leaves them.
+- **Retired old AERO**: the amount locked in veNFT 132032 of the old vote-escrow
+  contract `0xebf418fe2512e7e6bd9b87a8f0f294acdc67e6b4` (owner: the AERO
+  migration contract; marked permanent), plus any old AERO held by the migration
+  contracts (0 at every point read). Whether that contract has a way to release
+  the lock was not read.
+- **VELO**: new AERO that went to VELO holders is issuance (107,420,389 by
+  2026-12-27). VELO was a separate asset until the move, so it is not added to
+  the value of a year earlier. The VELO entry of the registry is unchanged.
+- **Not included**: xAERO, the receipt token on other chains (about 0.02% of
+  supply on 2026-12-28).
+- **No market-data fallback** (`market_data_fallback: false`): both sources'
+  circulating figures are below their value of a year earlier while the supply on
+  chain grew, so the fallback would read zero. Without a usable weekly point a
+  reconstitution of qREV or Triens stops.
+
+## Points of 2026-09-20 to 2026-12-27 (decision `2026-12-30-primary-source-inputs`)
+
+Read 2026-12-28 for every token that has a contract to read on a chain whose
+past state public nodes serve, unless its census is `incomplete`: AAVE, AERO,
+CAKE, CRV, CVX, EUL, GMX, LDO, PENDLE, SKY, SYRUP, UNI, VVV. The definition of
+each is its entry in `registry.json`. Every value was read by archive
+`eth_call` at the first block at or after Sunday 00:00 UTC. For eleven names
+every point was read on two public nodes run by different operators, equal to
+the last digit; for AERO, eight of the fifteen. For the eleven, the points of
+2025-12-28 and 2026-09-13 were read again the same way and equal the series
+(for SKY, the composite one), except GMX's block number of 2026-09-13: Arbitrum
+has several blocks in one second, and the older points do not always take the
+first of them. The supply is the same.
+
+First and second node, by chain: Ethereum `eth.drpc.org` and
+`mainnet.gateway.tenderly.co`; Base `mainnet.base.org` and `base.drpc.org` (for
+AERO `base.gateway.tenderly.co`); Arbitrum `arbitrum-one.public.blastapi.io` and
+`arb-one.api.pocket.network`. On 2026-12-28, of the four Arbitrum nodes listed
+under "Chains" below, `arb1.arbitrum.io/rpc` served past state on some calls and
+refused it on others; the other three did not serve it.
+
+CAKE had no weekly points before: no BSC node that serves past state was found on
+2026-09-15. Its 53 points, 2025-12-28 to 2026-12-27, were read on
+`bsc-mainnet.public.blastapi.io` and again on `bsc.api.pocket.network` or
+`bnb.api.onfinality.io`, equal to the last digit. CAKE is minted and sent to the
+dead address in large amounts, and what is left outside that address moves by up to
+48 million CAKE from one Sunday to the next.
+
+VELO is not continued: AERO replaced it on 2026-10-22, and its revenue lines
+have read zero since. ENA, ETHFI, LINK, ONDO and ZRO are not continued: their
+census is `incomplete`, so no rule reads their series. HYPE, TRX, BNB, ETH, SOL
+and AVAX are native coins without a token contract to read and stay on market
+data; the weekly reads of current values that the rulebook prescribes for
+chains without past state have not started. `supply-current.json` is still the
+snapshot of 2026-09-15.
+
+`fetch-supply.py` and `build_registry.py`, described below, are not in this
+repository. As published with the methodology files they do not produce AERO's
+entry or its points; those were written by hand with the calls above.
+
 ## Chains: history vs current-only
 
 | Chain | History (194 wk) | RPC endpoints that actually worked | Endpoints that failed, and why |
@@ -214,7 +293,7 @@ that block through from `cache/manual_overlay.json` verbatim).
 | Base | Yes, full (from each token's actual deployment date) | `mainnet.base.org` (official) | frequently returned `{"code":-32016,"message":"over rate limit"}` on individual calls -- see "Notable findings"; retried and succeeded on retry every time, no dead ends |
 | Optimism | Yes, full (VELO's own history starts 2023-06-25, matching the Velodrome **V2** token launch -- the 25 weeks before that are absence-of-contract, not a measurement gap) | `mainnet.optimism.io` | occasionally `{"code":27,"message":"Unknown state. First available state is 1"}` on a handful of blocks; retried and succeeded |
 | Arbitrum | **Yes, full** -- this contradicts the brief's assumption that no free Arbitrum archive RPC exists | `arb1.arbitrum.io/rpc` (official), `arbitrum.meowrpc.com`, `rpc.arb1.arbitrum.gateway.fm`, `arbitrum.drpc.org` **all four** served historical `eth_call` correctly in testing | `arbitrum.blockpi.network/v1/rpc/public` returned HTTP 521 (origin down) every time it was tried |
-| BSC | **No** -- current-only for CAKE, XVS, BNB | none | `bsc.blockpi.network/v1/rpc/public` -> HTTP 521; `bsc.meowrpc.com` -> `{"code":-32000,"message":"The method eth_call is not supported."}`; `bsc-dataseed.binance.org` -> `{"code":-32000,"message":"missing trie node"}` (i.e. a pruned/full node, not archive); `1rpc.io/bnb` -> `{"code":-32000,"message":"header not found"}`; `bsc.publicnode.com` -> HTTP 403 `"Archive requests require a personal token"`. All five confirmed non-archive for historical `eth_call`; **current-state** calls (`"latest"`) work fine on `bsc-dataseed.binance.org` and were used for the current snapshot. |
+| BSC | CAKE from 2025-12-28 (read 2026-12-28); current-only for XVS, BNB | `bsc-mainnet.public.blastapi.io`, `bsc.api.pocket.network` and `bnb.api.onfinality.io/public`, found 2026-12-28 (the last two refuse some calls; retried) | on 2026-09-15: `bsc.blockpi.network/v1/rpc/public` -> HTTP 521; `bsc.meowrpc.com` -> `{"code":-32000,"message":"The method eth_call is not supported."}`; `bsc-dataseed.binance.org` -> `{"code":-32000,"message":"missing trie node"}` (i.e. a pruned/full node, not archive); `1rpc.io/bnb` -> `{"code":-32000,"message":"header not found"}`; `bsc.publicnode.com` -> HTTP 403 `"Archive requests require a personal token"`. All five confirmed non-archive for historical `eth_call`; **current-state** calls (`"latest"`) work fine on `bsc-dataseed.binance.org` and were used for the current snapshot. |
 | Solana, Tron, Hyperliquid, Cosmos (Injective, dYdX) | No (by design, per brief) | see below | no free historical supply API integrated in this pass |
 
 ## Non-EVM current-value sources
@@ -268,9 +347,9 @@ that block through from `cache/manual_overlay.json` verbatim).
    (5,328,111,960 vs 331,093,394) because PancakeSwap burns CAKE by sending
    it to the same dead address rather than decrementing supply --
    4,991,087,157 CAKE (93.7% of raw supply) sits there. Excluding it brings
-   our figure to 337,024,803, within 1.8% of CoinGecko's total_supply. No
-   archive access exists for BSC, so this correction is applied to the
-   current snapshot only.
+   our figure to 337,024,803, within 1.8% of CoinGecko's total_supply. The
+   correction is applied to the current snapshot and, since 2026-12-28, to
+   the weekly points.
 4. **XVS shows the same pattern at smaller scale**: 254,892 XVS (0.85% of the
    30,000,000 cap) sits at the dead address; excluding it makes our
    total_supply match CoinGecko's almost exactly (29,745,108 vs 29,745,108).
@@ -400,10 +479,10 @@ circulating.
 | Symbol | Chain | Model | Census | Hist | Our circulating | CoinGecko circulating | Diff % |
 |---|---|---|---|---|---:|---:|---:|
 | AAVE | ethereum | premint | complete | Yes | 15,427,716 | 15,427,716 | +0.0% |
-| AERO | base | mint | not_applicable | Yes | 1,978,450,301 | 988,729,345 | **+100.1%** |
+| AERO (old contract) | base | mint | not_applicable | Yes | 1,978,450,301 | 988,729,345 | **+100.1%** |
 | AVAX | avalanche | mint | not_applicable | No | 442,515,957 | 442,515,957 | +0.0% |
 | BNB | bsc | other | not_applicable | No | 133,160,793 | 133,160,793 | +0.0% |
-| CAKE | bsc | mint | complete | No | 337,024,803 | 319,428,978 | +5.5% |
+| CAKE | bsc | mint | complete | From 2025-12-28 | 337,024,803 | 319,428,978 | +5.5% |
 | CRV | ethereum | mint | not_applicable | Yes | 2,418,255,121 | 1,557,379,888 | **+55.3%** |
 | CVX | ethereum | mint | not_applicable | Yes | 99,990,325 | 93,194,518 | +7.3% |
 | DYDX | cosmos | premint | **complete** | No | 887,751,254 | 846,094,216 | +4.9% |
@@ -487,7 +566,7 @@ module accounts excluded, see Notable Findings #9) and **SKY** (now a
 
 ## What could not be measured, and why
 
-- **BSC weekly history** (CAKE, XVS, BNB): no free archive RPC found after
+- **BSC weekly history** (XVS, BNB; CAKE until 2026-12-28): no free archive RPC found after
   trying five candidates; see the chain table above for the exact error from
   each. Current-state-only for these three.
 - **ETH historical issuance**: not integrated in this pass (would need

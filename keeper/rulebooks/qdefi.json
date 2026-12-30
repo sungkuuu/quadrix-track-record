@@ -5,7 +5,7 @@
   "status": "in force since 2026-09-16 — rules-only paper index, no vault; inception anchored (see decisions.jsonl)",
   "asOf": "2026-09-15",
   "source": {
-    "rulebook": "quadrix/docs/methodology/qdefi.md (site repo, private)",
+    "rulebook": "rulebooks/qdefi.md (this repository)",
     "ownerDecisionDate": "2026-09-15"
   },
   "universe": {
@@ -80,7 +80,7 @@
   },
   "specialEvents": {
     "inScope": false,
-    "note": "token migrations (e.g. MKR->SKY-style rebrands), hacks, delistings, and other special events are OUT OF SCOPE for this paper-index implementation pass."
+    "note": "hacks, delistings, and other special events are OUT OF SCOPE for this paper-index implementation pass. Token migrations: from the 2027-01-01 reconstitution a name listed in listing-successions.json keeps its previous listing's age (decision 2026-12-30-primary-source-inputs)."
   },
   "dataSources": {
     "sectorClassification": {

@@ -61,6 +61,7 @@ and from when. Each decision's sha256 is committed on chain
 - `keeper/update-nav.mjs` — the qX20 keeper.
 - `keeper/leverage-index.mjs` with `keeper/leverage-step.mjs` — the leverage stage A keeper (qBTC2X, qETH2X); `scripts/verify.mjs` recomputes every line.
 - `keeper/supply/registry.json` — the on-chain supply registry used for issuance (qREV, Triens).
+- `keeper/rulebooks/listing-successions.json` — the closed list of tokens whose listing age counts a previous listing (qDEFI, qREV, qAI, Triens).
 
 ## Where the results are
 
@@ -94,3 +95,7 @@ Those are working versions kept in a private repository; they contain working
 notes and are not published here. They are available for inspection on request
 (support@quadrix.finance), and a copy received that way can be checked against
 the sha256 in the decision that pinned it.
+
+`qdefi.md`, `value-capture.md`, `triens.md` and `qai.md` were changed after the
+`-rulebooks-published` decision, by `2026-12-30-primary-source-inputs`, which pins
+the versions that carry the change.

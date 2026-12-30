@@ -1,0 +1,20 @@
+{
+  "_doc": "Closed list of the tokens for which a decision counts the date of a previous market-data listing, because the same token moved to a new contract and its listing was replaced. It is not a list of every token that moved. For a name listed here, a rule that reads the CoinGecko listing-age proxy (the earlier of ath_date and atl_date) counts the date of the previous listing as well. A row is added or changed only by a decision document. Decision: trackrecord/decisions/2026-12-30-primary-source-inputs.md.",
+  "successions": [
+    {
+      "symbol": "AERO",
+      "coingeckoId": "aero",
+      "predecessorId": "aerodrome-finance",
+      "predecessorDate": "2023-10-16",
+      "migrationDate": "2026-10-22",
+      "contract": "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee",
+      "predecessorContract": "0x940181a94a35a4569e4529a3cdfb74e38fd98631",
+      "predecessorDateBasis": "the earlier of the previous listing's ath_date (2024-12-07) and atl_date (2023-10-16T17:23:50Z), read 2026-12-28",
+      "sources": [
+        "https://www.coingecko.com/en/coins/aero",
+        "https://www.coingecko.com/en/coins/aerodrome-finance",
+        "https://aero.xyz/aero-upgrade/"
+      ]
+    }
+  ]
+}

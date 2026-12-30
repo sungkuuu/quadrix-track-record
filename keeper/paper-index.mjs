@@ -97,7 +97,7 @@ import { readJsonl, unanchoredLines, anchorUnanchored } from './late-anchor.mjs'
 import { rankingFor } from './rulebook-schedule.mjs';
 import { loadDTB3, rateOn, accrue, WC_PROXY_ID } from './working-capital.mjs';
 import { evaluateSpecialSituation } from './special-situation.mjs';
-import { reconciledListingAge, reconcileIssuance } from './source-reconciliation.mjs';
+import { listingSuccession, proxyAgeDays as listingAgeDays, reconciledListingAge, reconcileIssuance } from './source-reconciliation.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
@@ -725,6 +725,12 @@ async function logSpecialSituation(held, marketsBySym, dateStr) {
   try {
     const supplyRegistry = JSON.parse(fs.readFileSync(path.join(HERE, 'supply', 'registry.json'), 'utf8'));
     const supplyWeekly = JSON.parse(fs.readFileSync(path.join(HERE, 'supply', 'supply-weekly.json'), 'utf8'));
+    // The points added by decision 2026-12-30-primary-source-inputs apply from
+    // 2027-01-01; until then this daily log reads every series as it ended.
+    if (dateStr < '2027-01-01') {
+      supplyWeekly.CAKE = {}; // it had no points before that decision
+      for (const s of Object.values(supplyWeekly)) for (const d in s) if (d > '2026-09-13') delete s[d];
+    }
     const res = await evaluateSpecialSituation({
       def,
       held,
@@ -970,6 +976,14 @@ async function issuanceValue12m(sym, coingeckoId, priceNow, circulatingNow, date
       }
     }
   }
+  // A name whose market-data supply is not comparable with a year ago (the
+  // token moved to a new contract) has no fallback: stop this index rather than
+  // weigh or gate it on a wrong number.
+  if (supplyRegistry?.[sym]?.market_data_fallback === false) {
+    throw new Error(
+      `${sym}: no weekly supply points within 10 days of ${dateStr} or of ${targetPast} (keeper/supply/supply-weekly.json) and its market-data supply cannot be used — reconstitution stopped, no record written; add the points and run again`
+    );
+  }
   // Fallback — the registry cannot measure this name today (census incomplete,
   // no year of weekly history, or no recent weekly point). Rule of 2026-09-29
   // (owner; value-capture.md §8, triens.md §8, decision draft
@@ -1031,12 +1045,16 @@ async function loadCmcSupplyContext(dateStr) {
 // AKE at 73 against 2025-08-19) — which is why qAI moved to CMC's record on
 // 9/22. Under the earlier-of rule those two still read from CMC's record.
 
-function listingAgeDays(mkt, dateStr) {
-  if (!mkt.athDate && !mkt.atlDate) return null;
-  const dates = [mkt.athDate, mkt.atlDate].filter(Boolean).map((d) => Date.parse(d));
-  const earliest = Math.min(...dates);
-  return (Date.parse(dateStr + 'T00:00:00Z') - earliest) / 86_400_000;
-}
+/** Disclosure for the names whose age reads the listing-succession table: a
+ *  field on the evaluated row, and the same names in the line's `sources`. */
+const predecessorOf = (coin) => {
+  const s = listingSuccession(coin);
+  return s ? { listingPredecessor: s.predecessorId } : {};
+};
+const successionsUsed = (evaluated) => {
+  const used = evaluated.filter((e) => e.listingPredecessor).map((e) => [e.symbol, e.listingPredecessor]);
+  return used.length ? { listingPredecessors: Object.fromEntries(used) } : {};
+};
 
 /**
  * Every candidate in the revenue universe with each eligibility gate
@@ -1184,6 +1202,7 @@ async function evaluateRevenueUniverse(dateStr, markets, elig, { issuanceGateThe
       phr: Number.isFinite(phr) ? Math.round(phr * 10) / 10 : null,
       posMonths: c.posMonths,
       listingAgeDays: age == null ? null : Math.round(age),
+      ...predecessorOf(c.mkt),
       ...(ageInfo ? { listingSource: ageInfo.source } : {}),
       ...(ageInfo?.listingDisagreement
         ? { listingDateCmc: ageInfo.listingDateCmc, listingDateGecko: ageInfo.listingDateGecko, listingDisagreement: true }
@@ -1192,7 +1211,7 @@ async function evaluateRevenueUniverse(dateStr, markets, elig, { issuanceGateThe
       eligible,
     });
   }
-  return { evaluated, sourceStats };
+  return { evaluated, sourceStats: { ...sourceStats, ...successionsUsed(evaluated) } };
 }
 
 /** qREV's rank: cheapest P/HR first. `phr` is null when trailing holder
@@ -1437,6 +1456,7 @@ async function computeQdefiMembers(dateStr, markets, incumbents) {
       marketCap: coin.marketCap,
       volume24h: coin.volume24h,
       listingAgeDays: age == null ? null : Math.round(age),
+      ...predecessorOf(coin),
       category: matches.find((p) => DEFI_FAMILY.has(p.category) || /oracle/i.test(p.category || ''))?.category ?? null,
       gate,
       eligible,
@@ -1455,7 +1475,7 @@ async function computeQdefiMembers(dateStr, markets, incumbents) {
   // No hysteresis for qDEFI (rulebook: exitHysteresis.enabled = false).
   const memberRows = kept.map((sym) => evaluated.find((e) => e.symbol === sym)).filter(Boolean);
   printQdefiLedger(evaluated, new Set(kept));
-  return { memberRows, evaluated, sourceStats: { categoryRows: categoryRows.length, protocols: protocols.length }, eligibleCount: eligibleRanked.length };
+  return { memberRows, evaluated, sourceStats: { categoryRows: categoryRows.length, protocols: protocols.length, ...successionsUsed(evaluated) }, eligibleCount: eligibleRanked.length };
 }
 
 function printQdefiLedger(evaluated, finalMembers) {
@@ -1713,6 +1733,7 @@ async function computeQaiMembers(dateStr, incumbents) {
       volume24h: coin.volume24h,
       listingAgeDays: age.days == null ? null : Math.round(age.days),
       listingSource: age.source,
+      ...predecessorOf(coin),
       ...(age.listingDisagreement
         ? { listingDateCmc: age.listingDateCmc, listingDateGecko: age.listingDateGecko, listingDisagreement: true }
         : {}),
@@ -1743,7 +1764,7 @@ async function computeQaiMembers(dateStr, incumbents) {
     evaluated,
     eligibleCount: eligibleRanked.length,
     emptySeats,
-    sourceStats: { coingeckoAiCategoryRows: cgRows.length, cmcListings: cmcRows.size, evaluated: evaluated.length, eligible: eligibleRanked.length },
+    sourceStats: { coingeckoAiCategoryRows: cgRows.length, cmcListings: cmcRows.size, evaluated: evaluated.length, eligible: eligibleRanked.length, ...successionsUsed(evaluated) },
   };
 }
 

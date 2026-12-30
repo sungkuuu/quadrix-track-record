@@ -110,6 +110,28 @@
   "parent": "parent#uniswap"
  },
  {
+  "name": "Uniswap V4",
+  "slug": "uniswap-v4",
+  "cat": "Dexs",
+  "total1y": 11,
+  "total30d": 0.8,
+  "allTime": 11,
+  "sym": "UNI",
+  "gecko": "",
+  "parent": "parent#uniswap"
+ },
+ {
+  "name": "Uniswap V2",
+  "slug": "uniswap-v2",
+  "cat": "Dexs",
+  "total1y": 6,
+  "total30d": 0.3,
+  "allTime": 6,
+  "sym": "UNI",
+  "gecko": "",
+  "parent": "parent#uniswap"
+ },
+ {
   "name": "ORE Protocol",
   "slug": "ore-protocol",
   "cat": "Gamified Mining",
@@ -273,6 +295,28 @@
   "sym": "AERO",
   "gecko": "",
   "parent": "parent#aerodrome"
+ },
+ {
+  "name": "Aero Slipstream",
+  "slug": "aero-slipstream",
+  "cat": "Dexs",
+  "total1y": 16,
+  "total30d": 7.0,
+  "allTime": 16,
+  "sym": "AERO",
+  "gecko": "",
+  "parent": "parent#aero-protocol"
+ },
+ {
+  "name": "Aero Basic",
+  "slug": "aero-basic",
+  "cat": "Dexs",
+  "total1y": 1,
+  "total30d": 0.3,
+  "allTime": 1,
+  "sym": "AERO",
+  "gecko": "",
+  "parent": "parent#aero-protocol"
  },
  {
   "name": "Pons V1",

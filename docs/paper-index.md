@@ -48,8 +48,9 @@ and carry the target in `weight`.
 | `keeper/rulebooks/triens.json` | Same, for Triens: three sleeves (BTC 30 / working capital 40 / Quality 30), the Quality screen including the issuance gate, the empty-seat rule. `inception: null` — not in force. |
 | `keeper/working-capital.mjs` | The working-capital proxy: the FRED DTB3 series (a live read or a saved copy), parse, carry-forward and daily accrual. |
 | `keeper/wc-snapshot/fred-dtb3.json` | The committed copy of FRED DTB3, refreshed from a live read; used when no live read works. |
-| `keeper/rulebooks/qrev-protocol-map.json` | The manual protocol-slug → symbol table qREV's rulebook requires (§1: "automatic name-matching is not used"). Copied verbatim from the site repo's `docs/research/qrev/hr-protocols.json`, 2026-09-15 snapshot. |
-| `keeper/supply/registry.json`, `keeper/supply/supply-weekly.json`, `keeper/supply/supply-current.json`, `keeper/supply/README.md` | The on-chain token-supply registry qREV's issuance calculation reads, plus its own README describing how it was built and its known gaps. Copied verbatim from the site repo's `docs/research/qrev/supply/`, 2026-09-15 snapshot. |
+| `keeper/rulebooks/qrev-protocol-map.json` | The manual protocol-slug → symbol table qREV's rulebook requires (§1: "automatic name-matching is not used"). Copied from the application repository, 2026-09-15 snapshot; four rows added by decision `2026-12-30-primary-source-inputs` (AERO's two new adapters, UNI's v2 and v4). |
+| `keeper/rulebooks/listing-successions.json` | The closed list of the tokens for which a decision counts the date of a previous CoinGecko listing in the listing-age proxy; today AERO alone (decision `2026-12-30-primary-source-inputs`). A reconstitution line names each candidate counted this way in `sources`, as `listingPredecessors` (under `categoryUniverse` for qDEFI, `defillama` for qREV and Triens). |
+| `keeper/supply/registry.json`, `keeper/supply/supply-weekly.json`, `keeper/supply/supply-current.json`, `keeper/supply/README.md` | The on-chain token-supply registry qREV's issuance calculation reads, plus its own README describing how it was built and its known gaps. Copied from the application repository, 2026-09-15 snapshot. Decision `2026-12-30-primary-source-inputs` changed the entries of AERO and SKY, replaced SKY's weekly series, continued the weekly points of twelve names from 2026-09-20 to 2026-12-27 and added those of CAKE from 2025-12-28. |
 | `keeper/paper-index.mjs` | The keeper itself. `node keeper/paper-index.mjs --index qrev\|qdefi\|barbell\|triens\|qx20 [--dry-run] [--anchor]`. |
 | `keeper/cache/` | Raw API response cache (gitignored). |
 | `keeper/dryrun/` | Local dry-run output — state/record/anchor files with the same shape as production but never written to `trackrecord/` (gitignored going forward; the 2026-09-15 demonstration run in this directory is force-added once for review). |
@@ -103,9 +104,15 @@ and carry the target in `weight`.
   appended as before) and the row carries `issuanceGecko`, `issuanceCmc`,
   `issuanceDisagreement: true` when the two differ by more than 5% of the
   larger. A CMC outage leaves CoinGecko alone and says so in
-  `sources.defillama.cmc`. Note that `supply-weekly.json` ends 2026-09-13:
-  from 2026-09-24 no name has a weekly point within 10 days of the run, so
-  every name takes the fallback until the supply pipeline is refreshed.
+  `sources.defillama.cmc`. Until decision `2026-12-30-primary-source-inputs`
+  `supply-weekly.json` ended 2026-09-13, so at the 2026-10-01 reconstitution
+  every name took the fallback. From the 2027-01-01 reconstitution thirteen
+  names (AAVE, AERO, CAKE, CRV, CVX, EUL, GMX, LDO, PENDLE, SKY, SYRUP, UNI, VVV)
+  are read on chain, from points to 2026-12-27 that serve runs to 2027-01-06. The
+  points are continued by hand before every later reconstitution. A name without
+  a usable point takes the fallback, except AERO, which has none
+  (`market_data_fallback: false` in the registry): there the reconstitution stops
+  with an error and no record is written.
   If neither is available, issuance is `null`: for a **protocol** token this
   falls back to gross-revenue weighting for that name only (a documented
   bias toward overweighting unmeasured names); for a **chain** token this
@@ -513,8 +520,10 @@ computed and printed as `would setNav(...)` / `would setRefPrice(...)`.
   the incident-notice alternative is not machine-checked), B (weekly
   control-address outflow ≥ 5% of circulating, from
   `keeper/supply/supply-weekly.json`, measured only where that series is no
-  older than 10 days — it ended 2026-09-13, so B reads "not measured" until
-  the supply pipeline is refreshed) and C (a held name without a price). It
+  older than 10 days — it ended 2026-09-13 until the decision
+  `2026-12-30-primary-source-inputs`, so B reads "not measured" on the
+  lines of 2026-09-30 to 2026-12-31, and is measured for the names with points on
+  the lines of 2027-01-01 to 2027-01-06) and C (a held name without a price). It
   never changes membership, weights or the level. qDEFI, qAI and Barbell have
   no such triggers in their rulebooks (§9 there is qX20 §9: the rule follows
   the price) and carry no field.
@@ -532,10 +541,9 @@ computed and printed as `would setNav(...)` / `would setRefPrice(...)`.
   history only for the EVM chains its own pipeline could reach with a free
   archive RPC (Ethereum, Base, Optimism, Arbitrum). Solana/Tron/Hyperliquid/
   Cosmos-chain tokens (JUP, RAY, PUMP, HYPE, TRX, INJ, AVAX, BNB, SOL, DYDX)
-  fall back to the CoinGecko mcap/price proxy for issuance; BSC (CAKE, XVS)
-  has no history at all (no free archive RPC found — see
-  `keeper/supply/README.md`, copied alongside the registry, for the exact
-  endpoints tried and their errors) and always uses the CoinGecko fallback.
+  fall back to market data for issuance. On BSC, CAKE has weekly points from
+  2025-12-28 (read 2026-12-28; until then no node that serves past state had
+  been found, see `keeper/supply/README.md`); XVS has none and falls back.
 - **A qDEFI protocol/token manual mapping table.** qREV has one
   (`qrev-protocol-map.json`); qDEFI does not yet, and qdefi.md's own D5 says
   so ("표 없음"). Two concrete, rulebook-predicted consequences observed in

@@ -262,6 +262,26 @@ before any mark is tried. The N1Q record (`scripts/track-record.mjs`,
 `track-record.yml`) has no basket mark; there a failed anchor also skips the
 commit step, so that day's line is not committed at all.
 
+### 8. Reconstitution stopped — `no weekly supply points within 10 days of …`
+
+qREV and Triens, on a reconstitution day only. A name whose registry entry says
+`market_data_fallback: false` (AERO, since its move to a new contract) has no
+usable point in `keeper/supply/supply-weekly.json`. The leg exits 1 before it
+writes a record, the state is untouched, and the other legs still run. Read the
+missing Sunday points of all thirteen names (`keeper/supply/README.md`, "Points of
+2026-09-20 to 2026-12-27"; AERO by the formula in "AERO"), add them to the file,
+push, and start a new run the same UTC day. Do not remove the
+flag to get past it: the fallback reads zero issuance for this name. The point of
+2026-12-27 serves runs up to 2027-01-06; the series needs new points before every
+later reconstitution, the next on 2027-04-01, held or not: being a candidate is
+enough to stop the run.
+
+The other twelve names with weekly points (AAVE, CAKE, CRV, CVX, EUL, GMX, LDO,
+PENDLE, SKY, SYRUP, UNI, VVV) do not stop the run when their points are old. They
+take the market-data fallback, and the record line says so in `issuanceSource`.
+Continue all thirteen together in the week before a reconstitution, none alone, by
+the README's section "Points of 2026-09-20 to 2026-12-27".
+
 ---
 
 ## Index baskets — marking the basket vaults
