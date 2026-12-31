@@ -1418,6 +1418,11 @@ history:
 node scripts/watchdog.mjs --no-wait
 ```
 
+From 2026-11-07 to 2026-12-23 the page's command ended in `FAILED` for anyone
+who ran it: the site's build did not copy the files of the qVOL series. The
+files were in this repository, and no line of the record changed. This check
+was written to catch that kind of fault.
+
 | Symptom | What it means | What to do |
 | --- | --- | --- |
 | watchdog: `site: the check it gives its visitors fails …` | the command does not pass on the site's copy, or a file that it needs is not there | run `node scripts/verify.mjs --dir ./trackrecord --recompute-only` here. **It fails too:** the record is wrong. Start from the FAIL lines it prints. **It passes:** the site's copy is wrong, not the record. For each file the line calls missing or not served, check that it is on the list of files the site's build copies. Add it if it is not, then deploy the site. If every file is on the list, deploy the site again: the copy is older than a postponed opening or than a first line that came late, or its build missed a file or left it empty. |
@@ -1486,4 +1491,5 @@ closes whatever the drill opened.
 | Date (UTC) | Result |
 | --- | --- |
 | 2026-07-22 | Full cycle verified in the private repository, before the move — failure opened [sungkuuu/quadrix#1](https://github.com/sungkuuu/quadrix/issues/1) with the keeper log attached; a second failure commented on the same issue instead of opening a new one; a successful run on `main` closed it automatically. |
-| — | Not yet re-drilled in this repository. None of the three alert labels here (`keeper-failure`, `track-record-failure`, `watchdog`) has fired; the watchdog's `--simulate` input exists for this purpose but no drill has been logged. |
+| 2026-09-14 | In this repository, the watchdog: a run with `simulate: stale` opened [#1](https://github.com/sungkuuu/quadrix-track-record/issues/1); the next clear run closed it. |
+| — | The other alert labels have not been drilled here. The alerts that fired on real failures, each with its log, are in [this repository's issues](https://github.com/sungkuuu/quadrix-track-record/issues?q=is%3Aissue). |
