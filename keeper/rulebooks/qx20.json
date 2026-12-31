@@ -92,9 +92,9 @@
         "address": "0xcef31a0a4a630b8d850e328c44b8d18718fb0d12",
         "decimals": 7
       },
-      "RAIN": {
-        "address": "0x643f0b8b6d3f1543d622ab265d23d2647f0cc02a",
-        "decimals": 7
+      "LTC": {
+        "address": "0x405138c328445c84b17530d87c37de856984a3a6",
+        "decimals": 10
       },
       "LINK": {
         "address": "0xf0abf814683dbe1cf8cf423450adfdcf85b744bc",
@@ -139,10 +139,6 @@
       "SUI": {
         "address": "0xb6ea7403356ec41526d52e9c9051725930278464",
         "decimals": 8
-      },
-      "LTC": {
-        "address": "0x405138c328445c84b17530d87c37de856984a3a6",
-        "decimals": 10
       }
     }
   }
