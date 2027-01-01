@@ -1,6 +1,6 @@
 {
-  "updatedAt": "2026-12-31T19:57:44.373Z",
-  "level": 0.7728359796370544,
+  "updatedAt": "2027-01-01T07:11:43.901Z",
+  "level": 0.7745097687661445,
   "units": {
     "BTC": 0.000009049708462716445,
     "ETH": 0.00008887611379539244,
@@ -25,5 +25,5 @@
   },
   "priceSource": "coingecko",
   "override": null,
-  "reconstitutedIn": "2026-12"
+  "reconstitutedIn": "2027-01"
 }
