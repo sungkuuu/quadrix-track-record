@@ -1,0 +1,28 @@
+{
+  "index": "qdefi",
+  "date": "2027-01-01",
+  "vault": "0x78B870dDa8e3B4F26945Ab16AE5C788C9e1d5Dc5",
+  "chainId": 91342,
+  "adds": [
+    {
+      "symbol": "LIT",
+      "address": null,
+      "note": "deploy a MockConstituent for this name first (testnet) — address unknown until then"
+    }
+  ],
+  "removes": [
+    {
+      "symbol": "PYTH",
+      "address": "0x196fb515cdd98b2C84FE60A2F53588af75Ea13F5"
+    }
+  ],
+  "decisionSha256": null,
+  "decisionFile": "trackrecord/decisions/2027-01-01-qdefi-reconstitution.md (to be written, then anchored with scripts/anchor-decision.mjs; its sha256 replaces this null)",
+  "calls": [
+    "announceRegistryChange(adds=[<new mock address>], removes=[0x196fb515cdd98b2C84FE60A2F53588af75Ea13F5], decisionSha256=<sha256 of the anchored decision>)  — owner, day 0; a vault built from the hardened source (priced-adds) also takes addRefPrices, each add's first reference, and adds and removes in ascending address order — keeper/basket-plan.mjs writes the tuple for the vault's shape",
+    "executeRegistryChange(same adds, removes, decisionSha256)  — anyone, day 7 or later",
+    "openAuction(sell=PYTH, buy=<a member>, amount=<balance>, duration=<short>) … until balance is 0, then finalizeRemoval(PYTH)  — keeper; not implemented in this keeper",
+    "openAuction(sell=<an overweight member>, buy=LIT, …) after execute and a first setRefPrice(LIT)  — keeper; not implemented in this keeper"
+  ],
+  "note": "The 7-day announcement delay means the vault lags the index by at least a week at every reconstitution; the paper record does not wait. See docs/paper-index.md \"Basket marking\"."
+}

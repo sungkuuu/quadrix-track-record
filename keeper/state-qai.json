@@ -1,23 +1,21 @@
 {
-  "updatedAt": "2026-12-31T06:52:47.902Z",
-  "level": 47.32001384976151,
+  "updatedAt": "2027-01-01T07:18:38.330Z",
+  "level": 46.460808452642354,
   "units": {
-    "NEAR": 5.308679140858859,
-    "TAO": 0.05917279543512536,
-    "ICP": 2.902474265060145,
-    "VVV": 0.25137311078493685,
-    "RENDER": 2.6997547052829747,
-    "AKE": 224.5892623150173,
-    "FET": 22.704624295865425,
-    "VIRTUAL": 6.478240537916225,
-    "GRASS": 6.6668846658853855,
-    "UB": 24.420640135317914
+    "NEAR": 6.254530768055367,
+    "TAO": 0.05871941483447718,
+    "ICP": 2.880235573851081,
+    "VVV": 0.24944709577894603,
+    "RENDER": 2.679069246688646,
+    "FET": 22.53066198556632,
+    "VIRTUAL": 6.428604407585962,
+    "GRASS": 6.615803148575878
   },
-  "lastReconQuarter": "2026Q4",
+  "lastReconQuarter": "2027Q1",
   "onNotice": [],
   "qaiCounts": {
-    "eligibleCount": 12,
-    "emptySeats": 0
+    "eligibleCount": 8,
+    "emptySeats": 2
   },
   "qaiMeta": {
     "NEAR": {
@@ -60,14 +58,6 @@
       "listingSource": "cmc-date-added",
       "capDisagreement": false
     },
-    "AKE": {
-      "bucket": "D",
-      "bucketSource": "tag-fallback",
-      "originChain": "미확인",
-      "holdableOnGiwa": "미확인",
-      "listingSource": "cmc-date-added",
-      "capDisagreement": false
-    },
     "FET": {
       "bucket": "B",
       "bucketSource": "table",
@@ -91,14 +81,6 @@
       "holdableOnGiwa": "미확인",
       "listingSource": "cmc-date-added",
       "capDisagreement": true
-    },
-    "UB": {
-      "bucket": "B",
-      "bucketSource": "tag-fallback",
-      "originChain": "미확인",
-      "holdableOnGiwa": "미확인",
-      "listingSource": "cmc-date-added",
-      "capDisagreement": false
     }
   }
 }

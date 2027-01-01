@@ -1,0 +1,39 @@
+{
+  "index": "qrev",
+  "date": "2027-01-01",
+  "vault": "0x14255723AFaC6E2A228A666ADda0DBEC7D2Fe10b",
+  "chainId": 91342,
+  "adds": [
+    {
+      "symbol": "LIT",
+      "address": null,
+      "note": "deploy a MockConstituent for this name first (testnet) — address unknown until then"
+    },
+    {
+      "symbol": "ASTER",
+      "address": null,
+      "note": "deploy a MockConstituent for this name first (testnet) — address unknown until then"
+    }
+  ],
+  "removes": [
+    {
+      "symbol": "ZRO",
+      "address": "0xe2dcF51f5c7F03bd502C0948D8541063F2c8df04"
+    },
+    {
+      "symbol": "BNB",
+      "address": "0x495fA29f63cbAE7e1Abbfdb209413a8dC4b950e9"
+    }
+  ],
+  "decisionSha256": null,
+  "decisionFile": "trackrecord/decisions/2027-01-01-qrev-reconstitution.md (to be written, then anchored with scripts/anchor-decision.mjs; its sha256 replaces this null)",
+  "calls": [
+    "announceRegistryChange(adds=[<new mock address>, <new mock address>], removes=[0xe2dcF51f5c7F03bd502C0948D8541063F2c8df04, 0x495fA29f63cbAE7e1Abbfdb209413a8dC4b950e9], decisionSha256=<sha256 of the anchored decision>)  — owner, day 0; a vault built from the hardened source (priced-adds) also takes addRefPrices, each add's first reference, and adds and removes in ascending address order — keeper/basket-plan.mjs writes the tuple for the vault's shape",
+    "executeRegistryChange(same adds, removes, decisionSha256)  — anyone, day 7 or later",
+    "openAuction(sell=ZRO, buy=<a member>, amount=<balance>, duration=<short>) … until balance is 0, then finalizeRemoval(ZRO)  — keeper; not implemented in this keeper",
+    "openAuction(sell=BNB, buy=<a member>, amount=<balance>, duration=<short>) … until balance is 0, then finalizeRemoval(BNB)  — keeper; not implemented in this keeper",
+    "openAuction(sell=<an overweight member>, buy=LIT, …) after execute and a first setRefPrice(LIT)  — keeper; not implemented in this keeper",
+    "openAuction(sell=<an overweight member>, buy=ASTER, …) after execute and a first setRefPrice(ASTER)  — keeper; not implemented in this keeper"
+  ],
+  "note": "The 7-day announcement delay means the vault lags the index by at least a week at every reconstitution; the paper record does not wait. See docs/paper-index.md \"Basket marking\"."
+}

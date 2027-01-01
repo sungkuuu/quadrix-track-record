@@ -1,85 +1,86 @@
 {
-  "updatedAt": "2026-12-31T06:52:08.730Z",
-  "level": 81.51476149640519,
+  "updatedAt": "2027-01-01T07:18:01.652Z",
+  "level": 80.7304240021563,
   "sleeves": {
     "monetary": {
       "units": {
-        "BTC": 0.0003473146786760364
+        "BTC": 0.0004909415227569708
       }
     },
     "workingCapital": {
-      "units": 46,
-      "unitValue": 1.0111694123180541,
-      "lastAccrual": "2026-12-31",
+      "units": 31.931768997915068,
+      "unitValue": 1.0112865843095313,
+      "lastAccrual": "2027-01-01",
       "proxy": "DTB3"
     },
     "quality": {
       "units": {
-        "HYPE": 0.08668703373993208,
-        "TRX": 22.398754396682342,
-        "SKY": 28.066188628780854,
-        "CAKE": 0.6912646209713044,
-        "BNB": 0.0009095930900097749,
-        "RAY": 0.4037633193603945,
-        "PENDLE": 0.2872624406516642,
-        "AERO": 0.8300026776338438,
-        "UNI": 0.16386773523605555
+        "HYPE": 0.12995666014051147,
+        "TRX": 24.327398765211875,
+        "SKY": 30.23607418910035,
+        "CAKE": 0.7447084689851812,
+        "BNB": 0.0009799166005470992,
+        "RAY": 0.4349795350017431,
+        "PENDLE": 0.30947160593009404,
+        "UNI": 0.531625727333658,
+        "LIT": 0.6208407717921441,
+        "AERO": 0.8941728023716689
       }
     }
   },
   "targets": {
     "monetary": 0.3,
-    "workingCapital": 0.43000000000000005,
-    "quality": 0.27
+    "workingCapital": 0.4,
+    "quality": 0.3
   },
   "seats": {
-    "filled": 9,
+    "filled": 10,
     "target": 10,
-    "eligible": 8
+    "eligible": 10
   },
-  "lastReconQuarter": "2026Q4",
+  "lastReconQuarter": "2027Q1",
   "onNotice": [
-    "UNI"
+    "AERO"
   ],
   "stalePrices": {
     "BTC": {
-      "price": 51116,
+      "price": 49332,
       "runs": 0
     },
     "HYPE": {
-      "price": 70.15,
+      "price": 70.27,
       "runs": 0
     },
     "TRX": {
-      "price": 0.286141,
+      "price": 0.286178,
       "runs": 0
     },
     "SKY": {
-      "price": 0.04446099,
+      "price": 0.04358043,
       "runs": 0
     },
     "CAKE": {
-      "price": 1.54,
+      "price": 1.48,
       "runs": 0
     },
     "UNI": {
-      "price": 4.96,
+      "price": 4.82,
       "runs": 0
     },
     "BNB": {
-      "price": 475.45,
+      "price": 462.37,
       "runs": 0
     },
     "RAY": {
-      "price": 1.35,
+      "price": 1.25,
       "runs": 0
     },
     "PENDLE": {
-      "price": 1.026,
+      "price": 0.993809,
       "runs": 0
     },
     "AERO": {
-      "price": 0.433582,
+      "price": 0.396598,
       "runs": 0
     }
   }
